@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bakery-espresso: #261812;
+  --bakery-roast: #3b2419;
+  --bakery-cream: #faf4ea;
+  --bakery-parchment: #f0e4d2;
+  --bakery-gold: #e5b24c;
+  --bakery-amber: #c97f26;
+  --bakery-terracotta: #a84432;
+  --bakery-sage: #3f6a49;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #d8c8b0;
+  font-family: var(--font-sans);
+  color: var(--bakery-espresso);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -52px) scale(0.98);
+  }
+}
+
+.floating-toast {
+  animation: floatUpFade 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideUpModal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-enter {
+  animation: slideUpModal 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

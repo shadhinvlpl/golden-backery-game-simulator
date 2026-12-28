@@ -1,0 +1,6 @@
+{
+  "name": "Golden Bakery",
+  "description": "A playable 3D Bakery Management Simulator with a separated kitchen, front shop, roadside traveler window, procedural signage, and daily upgrades.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
