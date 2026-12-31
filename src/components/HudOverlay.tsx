@@ -1,118 +1,297 @@
-import React from 'react';
-import {
-  ChevronDown,
-  ChevronUp,
-  Pause,
-  Play,
-  PackagePlus,
-  Star,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
-import { CameraPreset, HudSnapshot } from '../types/game';
+import React, { useRef, useState } from 'react';
+import { Hand, Megaphone, PackagePlus, Shirt, Star, TrendingUp } from 'lucide-react';
+import { getNextStageDef, getStageDef, HudSnapshot } from '../types/game';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
-  dockCollapsed: boolean;
-  onToggleDock: () => void;
-  onCameraPreset: (preset: CameraPreset) => void;
-  onTogglePause: () => void;
-  onToggleMute: () => void;
-  onToggleRestock: () => void;
   restockOpen: boolean;
+  onJoystick: (x: number, y: number) => void;
+  onInteract: () => void;
+  onToggleRestock: () => void;
+  onOpenWardrobe: () => void;
+  onCounterPromo: () => void;
+  onExpandStage: () => void;
 }
 
-const CAMERA_OPTIONS: Array<{ id: CameraPreset; label: string }> = [
-  { id: 'full', label: 'Full View' },
-  { id: 'kitchen', label: 'Kitchen' },
-  { id: 'front', label: 'Front Shop' },
-  { id: 'roadside', label: 'Roadside' },
-];
+const JOY_RADIUS = 44;
 
-function formatClock(sec: number): string {
-  const s = Math.max(0, Math.ceil(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem.toString().padStart(2, '0')}`;
-}
+/** Compact lace-trimmed cake box icon for Festival Cake Orders */
+const LaceBoxIcon: React.FC = () => (
+  <svg
+    viewBox="0 0 24 24"
+    className="h-3.5 w-3.5 shrink-0"
+    fill="none"
+    aria-hidden="true"
+  >
+    <rect x="3" y="9" width="18" height="11" rx="2" fill="#fff6e6" stroke="#c97f26" strokeWidth="1.8" />
+    <path d="M2.5 9h19v-2.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 6.5V9Z" fill="#ffd98a" stroke="#b86c16" strokeWidth="1.5" />
+    <path d="M3 13.5c1.5 1 3-1 4.5 0s3-1 4.5 0 3-1 4.5 0 3-1 4.5 0" stroke="#e2a63b" strokeWidth="1.3" strokeLinecap="round" />
+    <path d="M12 5v15" stroke="#a6362b" strokeWidth="1.6" />
+    <circle cx="12" cy="4.8" r="1.6" fill="#a6362b" />
+  </svg>
+);
 
 export const HudOverlay: React.FC<HudOverlayProps> = ({
   hud,
-  dockCollapsed,
-  onToggleDock,
-  onCameraPreset,
-  onTogglePause,
-  onToggleMute,
-  onToggleRestock,
   restockOpen,
+  onJoystick,
+  onInteract,
+  onToggleRestock,
+  onOpenWardrobe,
+  onCounterPromo,
+  onExpandStage,
 }) => {
-  const lowTime = hud.timeRemaining <= 20;
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [active, setActive] = useState(false);
+
+  const updateStick = (clientX: number, clientY: number) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_RADIUS) {
+      dx = (dx / dist) * JOY_RADIUS;
+      dy = (dy / dist) * JOY_RADIUS;
+    }
+    setKnob({ x: dx, y: dy });
+    // Screen +Y is down, so forward joystick output is -dy / radius (dead-zone & curve handled in engine)
+    onJoystick(dx / JOY_RADIUS, -dy / JOY_RADIUS);
+  };
+
+  const resetStick = () => {
+    pointerIdRef.current = null;
+    setActive(false);
+    setKnob({ x: 0, y: 0 });
+    onJoystick(0, 0);
+  };
+
+  const prompt = hud.interactPrompt;
+  const comp = hud.competition;
+  const share = Math.max(0, Math.min(100, Math.round(comp.playerShare)));
+  const rivalShare = 100 - share;
+  const shareColor =
+    comp.leadStatus === 'winning'
+      ? '#62db89'
+      : comp.leadStatus === 'close'
+        ? '#f2c14e'
+        : '#f27d72';
+  const activeEvent = comp.activeEvent;
+  const festivalOrder = hud.festivalOrder;
+  const festivalStep =
+    festivalOrder?.stage === 'frost'
+      ? 'Frost'
+      : festivalOrder?.stage === 'sprinkle'
+        ? 'Sprinkle'
+        : 'Pack Box';
+  const promoCost = activeEvent?.counterPromoCost ?? 150;
+  const canLaunchPromo =
+    activeEvent?.kind === 'rival_discount' &&
+    !activeEvent.counterPromoActive &&
+    hud.cash >= promoCost;
+
+  const currentStageDef = getStageDef(hud.bakeryStage);
+  const nextStageDef = getNextStageDef(hud.bakeryStage);
+  const stageCashPct = nextStageDef ? Math.min(1, hud.cash / nextStageDef.cost) : 1;
+  const stageOrderPct = nextStageDef ? Math.min(1, hud.servedOrders / nextStageDef.minOrders) : 1;
+  const stageRepPct = nextStageDef ? Math.min(1, hud.reputation / nextStageDef.minRep) : 1;
+  const stageProgressPct = Math.round(((stageCashPct + stageOrderPct + stageRepPct) / 3) * 100);
+  const canExpandStage = Boolean(
+    nextStageDef &&
+      hud.cash >= nextStageDef.cost &&
+      hud.servedOrders >= nextStageDef.minOrders &&
+      hud.reputation >= nextStageDef.minRep,
+  );
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      {/* Top Bar — compact single-row espresso strip (zero backdrop-filter over WebGL) */}
+    <div className="pointer-events-none fixed inset-0 z-10 select-none overflow-hidden touch-none">
+      {/* Ultra-clean mobile top bar: cash, reputation, Customize & Restock buttons */}
       <header
-        className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 border-b border-[#5b3d2b] px-4 py-2.5 text-[#faf3e7] shadow-md sm:px-6"
-        style={{ backgroundColor: 'rgba(38, 24, 18, 0.94)' }}
+        className="pointer-events-none fixed inset-x-0 top-0 flex flex-col items-stretch gap-1.5"
+        style={{
+          paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+        }}
       >
-        <div className="flex items-center gap-4">
-          <span className="font-display text-lg font-bold tracking-wide text-[#ffd670] whitespace-nowrap">
-            GOLDEN BAKERY
-          </span>
-          <span className="hidden h-4 w-px bg-[#5b3d2b] sm:inline-block" aria-hidden="true" />
-          <div className="flex items-center gap-3 text-sm font-medium">
-            <span className="text-[#e8d5bb] whitespace-nowrap">Day {hud.day}</span>
-            <span aria-hidden="true" className="text-[#6d4c37]">·</span>
-            <span className="font-mono-num font-semibold text-[#ffd670] whitespace-nowrap">
+        <div className="flex items-center justify-between gap-2">
+          <div
+            className="pointer-events-auto flex items-center gap-2.5 rounded-xl border border-[#6d4c37] px-3 py-2 text-[#faf3e7] shadow-lg"
+            style={{ backgroundColor: 'rgba(38, 24, 18, 0.92)' }}
+          >
+            <span className="font-mono-num text-base font-bold text-[#ffd670] whitespace-nowrap">
               ₹{hud.cash.toLocaleString('en-IN')}
             </span>
-            <span aria-hidden="true" className="hidden text-[#6d4c37] sm:inline">·</span>
-            <span className="hidden items-center gap-1 font-mono-num text-[#f8e7cc] sm:inline-flex whitespace-nowrap">
+            <span className="h-3.5 w-px bg-[#6d4c37]" aria-hidden="true" />
+            <span
+              className="inline-flex items-center gap-1 font-mono-num text-xs font-semibold text-[#f8e7cc] whitespace-nowrap"
+              title={`Reputation ${hud.reputation.toFixed(1)}`}
+            >
               <Star className="h-3.5 w-3.5 fill-[#f2c14e] text-[#f2c14e]" />
               {hud.reputation.toFixed(1)}
             </span>
           </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenWardrobe}
+              aria-label="Customize Manager"
+              className="pointer-events-auto inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#6d4c37] px-3 py-2 text-xs font-bold text-[#f8e7cc] shadow-lg transition-colors whitespace-nowrap active:bg-[#4a3125]"
+              style={{ backgroundColor: 'rgba(38, 24, 18, 0.92)' }}
+            >
+              <Shirt className="h-4 w-4 shrink-0 text-[#f2c14e]" />
+              <span className="hidden sm:inline">Customize</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleRestock}
+              className={`pointer-events-auto inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-lg transition-colors whitespace-nowrap ${
+                restockOpen
+                  ? 'border-[#ffe295] bg-[#c97f26] text-[#fffaf0]'
+                  : 'border-[#6d4c37] bg-[#261812]/92 text-[#ffe5a3]'
+              }`}
+            >
+              <PackagePlus className="h-4 w-4 shrink-0" />
+              <span className="sm:hidden">Restock</span>
+              <span className="hidden sm:inline">Restock & Upgrades</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <span
-            className={`font-mono-num px-2.5 py-1 text-sm font-semibold rounded-md ${
-              lowTime ? 'bg-[#7d241d] text-[#ffd9d2]' : 'bg-[#3b251b] text-[#ffe5a3]'
-            }`}
+        {/* Compact top-edge Competition Meter + Event & Festival Order alerts */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className="pointer-events-none flex w-[min(220px,calc(100vw-1.5rem))] flex-col gap-1 rounded-lg border border-[#6d4c37]/90 px-2.5 py-1.5 shadow-md"
+            style={{ backgroundColor: 'rgba(34, 21, 15, 0.88)' }}
           >
-            {formatClock(hud.timeRemaining)}
-          </span>
+            <div className="flex items-center justify-between text-[10px] font-bold leading-none">
+              <span style={{ color: shareColor }}>
+                Golden <span className="font-mono-num">{share}%</span>
+              </span>
+              <span className="text-[#d9c0a8]">
+                {comp.rivalName} <span className="font-mono-num">{rivalShare}%</span>
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#6b3330]">
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{ width: `${share}%`, backgroundColor: shareColor }}
+              />
+            </div>
+          </div>
 
-          <button
-            type="button"
-            onClick={onToggleRestock}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-              restockOpen
-                ? 'border-[#f5c75d] bg-[#c97f26] text-[#fffaf0]'
-                : 'border-[#6d4c37] bg-[#3b251b] text-[#f7e7ce] hover:border-[#d4a34a]'
-            }`}
-          >
-            <PackagePlus className="h-3.5 w-3.5" />
-            Restock
-          </button>
+          {/* Compact Next Expansion Stage progress bar / one-tap Expand button */}
+          {nextStageDef ? (
+            canExpandStage ? (
+              <button
+                type="button"
+                onClick={onExpandStage}
+                className="pointer-events-auto inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#ffe295] bg-[#c97f26] px-2.5 py-1 text-[10px] font-bold text-[#fffaf0] shadow-md transition-transform active:scale-95 whitespace-nowrap sm:text-[11px]"
+              >
+                <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Expand → Stage {nextStageDef.stage} · ₹{nextStageDef.cost}
+                </span>
+              </button>
+            ) : (
+              <div
+                className="pointer-events-none flex w-[min(210px,calc(100vw-1.5rem))] flex-col gap-1 rounded-lg border border-[#6d4c37]/90 px-2.5 py-1.5 shadow-md"
+                style={{ backgroundColor: 'rgba(34, 21, 15, 0.88)' }}
+              >
+                <div className="flex items-center justify-between gap-1 text-[10px] font-bold leading-none">
+                  <span className="truncate text-[#ffd670]">
+                    S{hud.bakeryStage}/5 · {currentStageDef.shortLabel}
+                  </span>
+                  <span className="font-mono-num text-[#e8d5bb] whitespace-nowrap">
+                    {stageProgressPct}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#4d3426]">
+                  <div
+                    className="h-full rounded-full bg-[#f2c14e] transition-[width] duration-300"
+                    style={{ width: `${stageProgressPct}%` }}
+                  />
+                </div>
+              </div>
+            )
+          ) : (
+            <div
+              className="pointer-events-none inline-flex items-center gap-1 rounded-lg border border-[#d4a34a]/80 px-2.5 py-1 text-[10px] font-bold text-[#ffd670] shadow-md whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(34, 21, 15, 0.88)' }}
+            >
+              <TrendingUp className="h-3 w-3 shrink-0" />
+              <span>Stage 5/5 · Golden Empire</span>
+            </div>
+          )}
 
-          <button
-            type="button"
-            onClick={onTogglePause}
-            aria-label={hud.phase === 'paused' ? 'Resume game' : 'Pause game'}
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#6d4c37] bg-[#3b251b] text-[#f7e7ce] transition-colors hover:border-[#d4a34a]"
-          >
-            {hud.phase === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-          </button>
+          {activeEvent && (
+            <div
+              className="pointer-events-auto inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-bold shadow-md sm:text-[11px]"
+              style={{
+                backgroundColor:
+                  activeEvent.kind === 'rival_discount'
+                    ? activeEvent.counterPromoActive
+                      ? 'rgba(138, 86, 18, 0.94)'
+                      : 'rgba(116, 36, 32, 0.94)'
+                    : activeEvent.kind === 'festival_surge'
+                      ? 'rgba(156, 98, 22, 0.92)'
+                      : 'rgba(28, 96, 128, 0.92)',
+                borderColor:
+                  activeEvent.kind === 'rival_discount'
+                    ? activeEvent.counterPromoActive
+                      ? '#ffe08a'
+                      : '#f2a199'
+                    : activeEvent.kind === 'festival_surge'
+                      ? '#ffe08a'
+                      : '#8ee0ff',
+                color: '#fffaf0',
+              }}
+            >
+              <span className="whitespace-nowrap">
+                {activeEvent.counterPromoActive ? 'Golden Promo Live' : activeEvent.label}
+              </span>
+              <span className="font-mono-num opacity-95 whitespace-nowrap">
+                {activeEvent.target
+                  ? `${activeEvent.progress ?? 0}/${activeEvent.target} · +₹${activeEvent.bonus}`
+                  : `${Math.ceil(activeEvent.timeLeft)}s`}
+              </span>
+              {activeEvent.kind === 'rival_discount' && !activeEvent.counterPromoActive && (
+                <button
+                  type="button"
+                  disabled={!canLaunchPromo}
+                  onClick={onCounterPromo}
+                  className={`inline-flex min-h-[24px] cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap transition-colors ${
+                    canLaunchPromo
+                      ? 'bg-[#ffd26a] text-[#2c150c] active:bg-[#f0bd4d]'
+                      : 'cursor-not-allowed bg-[#592420] text-[#d9a8a3]'
+                  }`}
+                >
+                  <Megaphone className="h-3 w-3 shrink-0" />
+                  <span>Counter-Promo ₹{promoCost}</span>
+                </button>
+              )}
+            </div>
+          )}
 
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[#6d4c37] bg-[#3b251b] text-[#f7e7ce] transition-colors hover:border-[#d4a34a]"
-          >
-            {hud.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
+          {festivalOrder && (
+            <div
+              className="pointer-events-none inline-flex items-center gap-1.5 rounded-lg border border-[#f5c86b] px-2.5 py-1 text-[10px] font-bold text-[#fff8e8] shadow-md whitespace-nowrap sm:text-[11px]"
+              style={{ backgroundColor: 'rgba(84, 42, 18, 0.92)' }}
+            >
+              <LaceBoxIcon />
+              <span>{festivalOrder.occasion}</span>
+              <span className="text-[#ffd670]">{festivalStep}</span>
+              <span className="font-mono-num text-[#a3f0b6]">+₹{festivalOrder.payout}</span>
+              <span className="font-mono-num opacity-90">{Math.ceil(festivalOrder.timeLeft)}s</span>
+            </div>
+          )}
         </div>
       </header>
 
@@ -121,13 +300,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         const toneColor =
           p.tone === 'green'
             ? '#8ef0a8'
-            : p.tone === 'red'
-              ? '#ff9d91'
-              : p.tone === 'amber'
-                ? '#ffc966'
-                : p.tone === 'gold'
-                  ? '#ffe07a'
-                  : '#fff5e4';
+            : p.tone === 'cyan'
+              ? '#7ee2ff'
+              : p.tone === 'red'
+                ? '#ff9d91'
+                : p.tone === 'amber'
+                  ? '#ffc966'
+                  : p.tone === 'gold'
+                    ? '#ffe07a'
+                    : '#fff5e4';
         return (
           <div
             key={p.id}
@@ -144,134 +325,96 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         );
       })}
 
-      {/* Hover station tooltip */}
-      {hud.hoverHint && !restockOpen && hud.phase === 'playing' && (
+      {/* Baker proximity badge inside kitchen */}
+      {hud.bakerBadge && !restockOpen && (
         <div
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-md border border-[#c8963e] px-3 py-2 text-left shadow-lg"
+          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-md border border-[#d4a34a] px-2.5 py-1 text-center shadow-lg"
           style={{
-            left: `${hud.hoverHint.x}px`,
-            top: `${hud.hoverHint.y - 8}px`,
-            backgroundColor: 'rgba(34, 21, 15, 0.94)',
-            minWidth: '175px',
+            left: `${hud.bakerBadge.x}px`,
+            top: `${hud.bakerBadge.y - 6}px`,
+            backgroundColor: 'rgba(34, 21, 15, 0.92)',
           }}
         >
-          <div className="text-[11px] font-medium text-[#e5cba5]">{hud.hoverHint.label}</div>
-          <div className="text-xs font-bold text-[#ffd670]">{hud.hoverHint.action}</div>
-          <div className="font-mono-num text-[11px] text-[#f5ece0]">{hud.hoverHint.detail}</div>
+          <div className="text-xs font-bold text-[#ffd670] whitespace-nowrap">{hud.bakerBadge.name}</div>
+          <div className="text-[10px] font-medium text-[#e8d5bb] whitespace-nowrap">{hud.bakerBadge.role}</div>
         </div>
       )}
 
-      {/* Collapsible Unified Bottom Control Dock */}
+      {/* Anchored bottom-left virtual analog touch joystick with dead-zone protection */}
       <div
-        className="pointer-events-auto fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center transition-transform duration-200"
-        style={{
-          transform: dockCollapsed
-            ? 'translate(-50%, calc(100% - 28px))'
-            : 'translate(-50%, 0)',
-          maxWidth: 'min(920px, 95vw)',
+        ref={padRef}
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          pointerIdRef.current = e.pointerId;
+          setActive(true);
+          updateStick(e.clientX, e.clientY);
         }}
+        onPointerMove={(e) => {
+          if (pointerIdRef.current !== e.pointerId) return;
+          e.preventDefault();
+          e.stopPropagation();
+          updateStick(e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          if (pointerIdRef.current !== e.pointerId) return;
+          e.stopPropagation();
+          resetStick();
+        }}
+        onPointerCancel={(e) => {
+          if (pointerIdRef.current !== e.pointerId) return;
+          resetStick();
+        }}
+        className="pointer-events-auto fixed z-20 flex h-28 w-28 touch-none select-none items-center justify-center rounded-full border-2 border-[#d4a34a]/70 shadow-xl"
+        style={{
+          bottom: 'max(1.5rem, env(safe-area-inset-bottom))',
+          left: 'max(1.25rem, env(safe-area-inset-left))',
+          backgroundColor: 'rgba(34, 21, 15, 0.62)',
+          touchAction: 'none',
+        }}
+        aria-label="Walk Joystick"
       >
-        <button
-          type="button"
-          onClick={onToggleDock}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-t-md border border-b-0 border-[#5b3d2b] px-3 py-1 text-[11px] font-semibold text-[#e9d5b8] transition-colors hover:text-[#ffd670]"
-          style={{ backgroundColor: 'rgba(38, 24, 18, 0.94)' }}
-        >
-          {dockCollapsed ? (
-            <>
-              <ChevronUp className="h-3.5 w-3.5" /> Show Controls
-            </>
-          ) : (
-            <>
-              <ChevronDown className="h-3.5 w-3.5" /> Hide Controls
-            </>
-          )}
-        </button>
-
         <div
-          className="flex flex-wrap items-center justify-center gap-3 rounded-lg border border-[#5b3d2b] px-3 py-2 shadow-xl sm:flex-nowrap sm:gap-5 sm:px-4"
-          style={{ backgroundColor: 'rgba(38, 24, 18, 0.94)' }}
-        >
-          {/* Camera presets */}
-          <div className="flex items-center gap-1 rounded-md bg-[#2a1a13] p-1">
-            {CAMERA_OPTIONS.map((cam) => {
-              const active = hud.cameraPreset === cam.id;
-              return (
-                <button
-                  key={cam.id}
-                  type="button"
-                  onClick={() => onCameraPreset(cam.id)}
-                  className={`cursor-pointer rounded px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#c97f26] text-[#fffaf0]'
-                      : 'text-[#e3cfaf] hover:bg-[#3f281d] hover:text-[#fff6e6]'
-                  }`}
-                >
-                  {cam.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <span className="hidden h-5 w-px bg-[#5b3d2b] sm:inline-block" aria-hidden="true" />
-
-          {/* Clean unboxed live kitchen/front stock summary */}
-          <div className="flex items-center gap-3 text-xs font-medium text-[#eddac0] whitespace-nowrap">
-            <span>
-              Bread <strong className="font-mono-num text-[#ffd670]">{hud.stock.breadReady}</strong>
-            </span>
-            <span aria-hidden="true" className="text-[#6d4c37]">·</span>
-            <span>
-              Cakes <strong className="font-mono-num text-[#ffd670]">{hud.stock.displayCakes}/6</strong>
-            </span>
-            <span aria-hidden="true" className="text-[#6d4c37]">·</span>
-            <span>
-              Bags <strong className="font-mono-num text-[#ffd670]">{hud.stock.packedParcels}</strong>
-            </span>
-            {(hud.stock.shelfBread > 0 || hud.stock.shelfCakes > 0) && (
-              <>
-                <span aria-hidden="true" className="text-[#6d4c37]">·</span>
-                <span className="text-[#ffcf6e]">
-                  Hatch{' '}
-                  <strong className="font-mono-num">
-                    {hud.stock.shelfBread + hud.stock.shelfCakes}
-                  </strong>
-                </span>
-              </>
-            )}
-          </div>
-        </div>
+          className={`h-12 w-12 rounded-full border-2 border-[#ffe295] bg-[#c97f26]/90 shadow-md ${
+            active ? '' : 'transition-transform duration-150 ease-out'
+          }`}
+          style={{
+            transform: `translate(${knob.x}px, ${knob.y}px)`,
+          }}
+        />
       </div>
 
-      {/* Pause Modal */}
-      {hud.phase === 'paused' && (
-        <div
-          className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(22, 13, 9, 0.62)' }}
+      {/* Contextual bottom-right Interact button */}
+      {prompt && !restockOpen && (
+        <button
+          type="button"
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onInteract();
+          }}
+          style={{
+            touchAction: 'none',
+            bottom: 'max(1.75rem, env(safe-area-inset-bottom))',
+            right: 'max(1.25rem, env(safe-area-inset-right))',
+          }}
+          className={`pointer-events-auto fixed z-20 flex min-w-[136px] touch-none cursor-pointer flex-col items-center justify-center rounded-2xl border-2 px-5 py-3.5 text-center shadow-2xl transition-transform active:scale-95 ${
+            prompt.canAct
+              ? 'border-[#ffe295] bg-[#c97f26] text-[#fffaf0]'
+              : 'border-[#7a5b46] bg-[#362218]/90 text-[#d8c4a6]'
+          }`}
         >
-          <div className="modal-enter w-full max-w-sm rounded-xl border border-[#c8963e] bg-[#faf4ea] p-6 text-center text-[#261812] shadow-2xl">
-            <h2 className="font-display text-2xl font-bold text-[#3b1c14]">Paused</h2>
-            <p className="mt-1 text-sm text-[#6b4d39]">
-              Day {hud.day} · {formatClock(hud.timeRemaining)} remaining
-            </p>
-            <div className="mt-5 flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={onTogglePause}
-                className="cursor-pointer rounded-lg bg-[#c97f26] px-5 py-2.5 text-sm font-bold text-[#fffaf0] transition-colors hover:bg-[#b56f1e]"
-              >
-                Resume Day {hud.day}
-              </button>
-              <button
-                type="button"
-                onClick={onToggleMute}
-                className="cursor-pointer rounded-lg border border-[#d6c2a5] bg-[#f0e4d2] px-5 py-2 text-sm font-semibold text-[#3b2419] hover:bg-[#e7d6be]"
-              >
-                {hud.muted ? 'Unmute Sound' : 'Mute Sound'}
-              </button>
-            </div>
+          <div className="flex items-center gap-1.5 text-sm font-bold leading-tight">
+            <Hand className="h-4 w-4 shrink-0" />
+            <span>{prompt.action}</span>
           </div>
-        </div>
+          <div className="mt-0.5 text-[11px] font-medium opacity-90 whitespace-nowrap">
+            {prompt.label}
+          </div>
+        </button>
       )}
     </div>
   );

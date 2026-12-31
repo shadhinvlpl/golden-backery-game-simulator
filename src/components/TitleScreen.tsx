@@ -1,43 +1,51 @@
 import React from 'react';
+import { FESTIVAL_LABELS, FestivalThemeId } from '../types/game';
 
 interface TitleScreenProps {
-  day: number;
   cash: number;
-  highScore: number;
   hasSave: boolean;
+  activeFestivalTheme: FestivalThemeId;
   onStart: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
-  day,
   cash,
-  highScore,
   hasSave,
+  activeFestivalTheme,
   onStart,
 }) => {
+  const showFestivalBadge = activeFestivalTheme !== 'regular';
+  const festivalLabel = FESTIVAL_LABELS[activeFestivalTheme];
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-10">
-      {/* Upper scrim for clean legibility over the bright sunlit sky without obscuring the 3D bakery */}
+    <div
+      className="modal-enter pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+      style={{
+        paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
+        paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
+      }}
+    >
+      {/* Subtle top scrim for crisp legibility over sky */}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 h-56"
         style={{
           background:
-            'linear-gradient(180deg, rgba(38,24,18,0.68) 0%, rgba(38,24,18,0.28) 60%, rgba(38,24,18,0) 100%)',
+            'linear-gradient(180deg, rgba(38,24,18,0.72) 0%, rgba(38,24,18,0.24) 65%, rgba(38,24,18,0) 100%)',
         }}
       />
 
-      {/* Top-left bespoke SVG lockup over calm sky negative space */}
-      <div className="relative z-10 max-w-xl">
+      <div className="relative z-10 max-w-md">
         <svg
           viewBox="0 0 460 112"
-          className="h-auto w-[300px] drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)] sm:w-[390px]"
+          className="h-auto w-[280px] drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)] sm:w-[360px]"
           aria-label="Golden Bakery"
         >
           <g fill="none" stroke="#F4C960" strokeWidth="2.5">
             <path d="M8 22 H452" strokeOpacity="0.65" />
             <path d="M8 100 H452" strokeOpacity="0.65" />
           </g>
-          {/* Wheat emblem */}
           <g transform="translate(36,61)" fill="#F4C960">
             <path d="M0 24 V-22" stroke="#F4C960" strokeWidth="2.4" strokeLinecap="round" />
             <ellipse cx="-6.5" cy="-10" rx="5.5" ry="3" transform="rotate(-32 -6.5 -10)" />
@@ -68,41 +76,37 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             fill="#FAF1E1"
             letterSpacing="2.4"
           >
-            3D BAKERY MANAGEMENT SIMULATOR
+            UNLIMITED BAKERY SIMULATOR
           </text>
         </svg>
 
-        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm font-medium text-[#fff4de] drop-shadow">
-          <span>Day {day}</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono-num">Cash ₹{cash.toLocaleString('en-IN')}</span>
-          {highScore > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-num">Best Profit ₹{highScore.toLocaleString('en-IN')}</span>
-            </>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+          {showFestivalBadge && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#f5c86b] px-3 py-1 text-xs font-bold text-[#ffe9a8] shadow-md"
+              style={{ backgroundColor: 'rgba(66, 32, 16, 0.88)' }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#ffd26a]" aria-hidden="true" />
+              {festivalLabel} Special
+            </span>
+          )}
+          {hasSave && (
+            <span className="font-mono-num text-sm font-semibold text-[#fff4de] drop-shadow">
+              Cash ₹{cash.toLocaleString('en-IN')}
+            </span>
           )}
         </div>
       </div>
 
-      {/* Bottom CTA strip leaving the central 3D diorama fully unobstructed */}
-      <div className="relative z-10 flex flex-col items-start gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="pointer-events-auto flex items-center gap-4">
-          <button
-            type="button"
-            onClick={onStart}
-            className="cursor-pointer rounded-lg border border-[#f5cf72] bg-[#c97f26] px-8 py-3.5 text-base font-bold text-[#fffaf0] shadow-[0_8px_22px_rgba(38,24,18,0.45)] transition-transform duration-150 hover:scale-[1.03] hover:bg-[#d98e30] active:scale-[0.98]"
-          >
-            {hasSave && day > 1 ? `Continue Day ${day}` : 'Open Bakery'}
-          </button>
-        </div>
-
-        <p
-          className="rounded-md px-3 py-1.5 text-xs font-medium tracking-wide text-[#faf0de]"
-          style={{ backgroundColor: 'rgba(38, 24, 18, 0.84)' }}
+      {/* Bottom centered mobile-friendly start button */}
+      <div className="relative z-10 flex w-full flex-col items-center gap-3 pb-2">
+        <button
+          type="button"
+          onClick={onStart}
+          className="pointer-events-auto min-w-[200px] cursor-pointer rounded-xl border-2 border-[#f5cf72] bg-[#c97f26] px-10 py-4 text-lg font-bold text-[#fffaf0] shadow-[0_8px_22px_rgba(38,24,18,0.5)] transition-transform duration-150 active:scale-95"
         >
-          Click stations to bake &amp; serve · Drag to orbit · Scroll to zoom · Enter to start
-        </p>
+          {hasSave ? 'Continue' : 'Start Shift'}
+        </button>
       </div>
     </div>
   );

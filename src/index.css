@@ -29,7 +29,16 @@ body,
   font-family: var(--font-sans);
   color: var(--bakery-espresso);
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
 }
 
 .font-display {
