@@ -898,35 +898,49 @@ export function createSteamSpriteTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export type OrderBubbleKind =
+  | 'bread'
+  | 'cake'
+  | 'parcel'
+  | 'pay'
+  | 'clear'
+  | 'drink'
+  | 'impatient'
+  | 'happy';
+
 export function createOrderBubbleTexture(
-  kind: 'bread' | 'cake' | 'parcel' | 'pay' | 'clear' | 'drink',
+  kind: OrderBubbleKind,
   label: string,
   maxAnisotropy: number,
+  speechText?: string,
 ): THREE.CanvasTexture {
+  const hasSpeech = Boolean(speechText);
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
+  c.width = hasSpeech ? 384 : 256;
+  c.height = hasSpeech ? 136 : 128;
   const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 128);
+  ctx.clearRect(0, 0, c.width, c.height);
 
   // Speech bubble pill
-  const x = 14;
-  const y = 10;
-  const w = 228;
-  const h = 84;
+  const x = 12;
+  const y = 8;
+  const w = c.width - 24;
+  const h = hasSpeech ? 94 : 84;
   const r = 24;
 
-  const accentMap = {
+  const accentMap: Record<OrderBubbleKind, string> = {
     bread: '#d98a2b',
     cake: '#c94f6e',
     parcel: '#8b5e34',
     pay: '#2e7d4a',
     clear: '#3f6c8a',
     drink: '#1484b5',
+    impatient: '#d64538',
+    happy: '#2e8b57',
   };
   const accent = accentMap[kind];
 
-  ctx.fillStyle = '#fffaf0';
+  ctx.fillStyle = kind === 'impatient' ? '#fff3ef' : kind === 'happy' ? '#f2fff5' : '#fffaf0';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 7;
   ctx.beginPath();
@@ -935,9 +949,10 @@ export function createOrderBubbleTexture(
   ctx.quadraticCurveTo(x + w, y, x + w, y + r);
   ctx.lineTo(x + w, y + h - r);
   ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(148, y + h);
-  ctx.lineTo(128, 118);
-  ctx.lineTo(108, y + h);
+  const tailX = Math.round(c.width / 2);
+  ctx.lineTo(tailX + 18, y + h);
+  ctx.lineTo(tailX, y + h + 24);
+  ctx.lineTo(tailX - 18, y + h);
   ctx.lineTo(x + r, y + h);
   ctx.quadraticCurveTo(x, y + h, x, y + h - r);
   ctx.lineTo(x, y + r);
@@ -948,56 +963,78 @@ export function createOrderBubbleTexture(
 
   // Simple crisp geometric icon on left
   ctx.save();
-  ctx.translate(64, 52);
+  ctx.translate(hasSpeech ? 52 : 64, hasSpeech ? 55 : 52);
   if (kind === 'bread') {
     ctx.fillStyle = '#c87e2b';
     ctx.beginPath();
-    ctx.ellipse(0, 4, 24, 15, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 4, 22, 14, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#7e4914';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(-10, -6);
+    ctx.moveTo(-9, -6);
     ctx.lineTo(-4, 6);
     ctx.moveTo(4, -6);
-    ctx.lineTo(10, 6);
+    ctx.lineTo(9, 6);
     ctx.stroke();
   } else if (kind === 'cake') {
     ctx.fillStyle = '#f3d7b3';
-    ctx.fillRect(-18, -2, 36, 18);
+    ctx.fillRect(-16, -2, 32, 16);
     ctx.fillStyle = '#f7a6b9';
-    ctx.fillRect(-20, -10, 40, 12);
+    ctx.fillRect(-18, -10, 36, 11);
     ctx.fillStyle = '#d12f4f';
     ctx.beginPath();
-    ctx.arc(0, -16, 6, 0, Math.PI * 2);
+    ctx.arc(0, -15, 5.5, 0, Math.PI * 2);
     ctx.fill();
   } else if (kind === 'parcel') {
     ctx.fillStyle = '#b98852';
-    ctx.fillRect(-15, -10, 30, 28);
+    ctx.fillRect(-14, -9, 28, 25);
     ctx.strokeStyle = '#6f4a23';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, -10, 9, Math.PI, 0);
+    ctx.arc(0, -9, 8, Math.PI, 0);
     ctx.stroke();
   } else if (kind === 'pay') {
     ctx.fillStyle = '#2e7d4a';
     ctx.beginPath();
-    ctx.arc(0, 0, 21, 0, Math.PI * 2);
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fffaf0';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '700 28px Arial, sans-serif';
+    ctx.font = '700 26px Arial, sans-serif';
     ctx.fillText('₹', 0, 2);
   } else if (kind === 'drink') {
     ctx.fillStyle = '#1484b5';
-    ctx.fillRect(-10, -10, 20, 30);
+    ctx.fillRect(-9, -9, 18, 28);
     ctx.fillStyle = '#7ad4f7';
-    ctx.fillRect(-10, -2, 20, 10);
+    ctx.fillRect(-9, -2, 18, 9);
     ctx.fillStyle = '#0d4d6e';
-    ctx.fillRect(-6, -20, 12, 10);
-    ctx.fillStyle = '#e8f9ff';
-    ctx.fillRect(-7, -23, 14, 5);
+    ctx.fillRect(-5, -18, 10, 9);
+  } else if (kind === 'impatient') {
+    ctx.fillStyle = '#d64538';
+    ctx.beginPath();
+    ctx.arc(0, 0, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fffaf0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 26px Arial, sans-serif';
+    ctx.fillText('!', 0, 1);
+  } else if (kind === 'happy') {
+    ctx.fillStyle = '#2e8b57';
+    ctx.beginPath();
+    ctx.arc(0, 0, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fffaf0';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-8, 1);
+    ctx.lineTo(-2, 7);
+    ctx.lineTo(9, -6);
+    ctx.stroke();
   } else {
     ctx.strokeStyle = '#3f6c8a';
     ctx.lineWidth = 5;
@@ -1011,11 +1048,24 @@ export function createOrderBubbleTexture(
   }
   ctx.restore();
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#2c1811';
-  ctx.font = '700 28px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText(label, 102, 54);
+  if (hasSpeech && speechText) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if (label) {
+      ctx.fillStyle = accent;
+      ctx.font = '700 18px "JetBrains Mono", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(label, 86, 30);
+    }
+    ctx.fillStyle = '#2c1811';
+    ctx.font = '700 20px "Noto Sans Malayalam", "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(speechText, 86, label ? 64 : 55, c.width - 106);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2c1811';
+    ctx.font = '700 28px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(label, 102, 54);
+  }
 
   return finalizeTexture(c, maxAnisotropy);
 }

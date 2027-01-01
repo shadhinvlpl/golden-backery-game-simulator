@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Hand, Megaphone, PackagePlus, Shirt, Star, TrendingUp } from 'lucide-react';
-import { getNextStageDef, getStageDef, HudSnapshot } from '../types/game';
+import { Hand, Megaphone, PackagePlus, Shirt, Star } from 'lucide-react';
+import { HudSnapshot } from '../types/game';
 
 interface HudOverlayProps {
   hud: HudSnapshot;
@@ -10,7 +10,6 @@ interface HudOverlayProps {
   onToggleRestock: () => void;
   onOpenWardrobe: () => void;
   onCounterPromo: () => void;
-  onExpandStage: () => void;
 }
 
 const JOY_RADIUS = 44;
@@ -39,7 +38,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleRestock,
   onOpenWardrobe,
   onCounterPromo,
-  onExpandStage,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
@@ -95,22 +93,9 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     !activeEvent.counterPromoActive &&
     hud.cash >= promoCost;
 
-  const currentStageDef = getStageDef(hud.bakeryStage);
-  const nextStageDef = getNextStageDef(hud.bakeryStage);
-  const stageCashPct = nextStageDef ? Math.min(1, hud.cash / nextStageDef.cost) : 1;
-  const stageOrderPct = nextStageDef ? Math.min(1, hud.servedOrders / nextStageDef.minOrders) : 1;
-  const stageRepPct = nextStageDef ? Math.min(1, hud.reputation / nextStageDef.minRep) : 1;
-  const stageProgressPct = Math.round(((stageCashPct + stageOrderPct + stageRepPct) / 3) * 100);
-  const canExpandStage = Boolean(
-    nextStageDef &&
-      hud.cash >= nextStageDef.cost &&
-      hud.servedOrders >= nextStageDef.minOrders &&
-      hud.reputation >= nextStageDef.minRep,
-  );
-
   return (
     <div className="pointer-events-none fixed inset-0 z-10 select-none overflow-hidden touch-none">
-      {/* Ultra-clean mobile top bar: cash, reputation, Customize & Restock buttons */}
+      {/* Ultra-clean mobile top bar: cash, reputation, Customize & Shop buttons */}
       <header
         className="pointer-events-none fixed inset-x-0 top-0 flex flex-col items-stretch gap-1.5"
         style={{
@@ -160,12 +145,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             >
               <PackagePlus className="h-4 w-4 shrink-0" />
               <span className="sm:hidden">Restock</span>
-              <span className="hidden sm:inline">Restock & Upgrades</span>
+              <span className="hidden sm:inline">Shop & Upgrades</span>
             </button>
           </div>
         </div>
 
-        {/* Compact top-edge Competition Meter + Event & Festival Order alerts */}
+        {/* Compact top-edge Competition Meter & Event Badges */}
         <div className="flex flex-wrap items-center gap-1.5">
           <div
             className="pointer-events-none flex w-[min(220px,calc(100vw-1.5rem))] flex-col gap-1 rounded-lg border border-[#6d4c37]/90 px-2.5 py-1.5 shadow-md"
@@ -186,50 +171,6 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               />
             </div>
           </div>
-
-          {/* Compact Next Expansion Stage progress bar / one-tap Expand button */}
-          {nextStageDef ? (
-            canExpandStage ? (
-              <button
-                type="button"
-                onClick={onExpandStage}
-                className="pointer-events-auto inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#ffe295] bg-[#c97f26] px-2.5 py-1 text-[10px] font-bold text-[#fffaf0] shadow-md transition-transform active:scale-95 whitespace-nowrap sm:text-[11px]"
-              >
-                <TrendingUp className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Expand → Stage {nextStageDef.stage} · ₹{nextStageDef.cost}
-                </span>
-              </button>
-            ) : (
-              <div
-                className="pointer-events-none flex w-[min(210px,calc(100vw-1.5rem))] flex-col gap-1 rounded-lg border border-[#6d4c37]/90 px-2.5 py-1.5 shadow-md"
-                style={{ backgroundColor: 'rgba(34, 21, 15, 0.88)' }}
-              >
-                <div className="flex items-center justify-between gap-1 text-[10px] font-bold leading-none">
-                  <span className="truncate text-[#ffd670]">
-                    S{hud.bakeryStage}/5 · {currentStageDef.shortLabel}
-                  </span>
-                  <span className="font-mono-num text-[#e8d5bb] whitespace-nowrap">
-                    {stageProgressPct}%
-                  </span>
-                </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#4d3426]">
-                  <div
-                    className="h-full rounded-full bg-[#f2c14e] transition-[width] duration-300"
-                    style={{ width: `${stageProgressPct}%` }}
-                  />
-                </div>
-              </div>
-            )
-          ) : (
-            <div
-              className="pointer-events-none inline-flex items-center gap-1 rounded-lg border border-[#d4a34a]/80 px-2.5 py-1 text-[10px] font-bold text-[#ffd670] shadow-md whitespace-nowrap"
-              style={{ backgroundColor: 'rgba(34, 21, 15, 0.88)' }}
-            >
-              <TrendingUp className="h-3 w-3 shrink-0" />
-              <span>Stage 5/5 · Golden Empire</span>
-            </div>
-          )}
 
           {activeEvent && (
             <div

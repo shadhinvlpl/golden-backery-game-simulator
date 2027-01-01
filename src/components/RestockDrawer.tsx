@@ -1,41 +1,52 @@
 import React, { useState } from 'react';
-import { Flame, Megaphone, Sparkles, TrendingUp, Users, UtensilsCrossed, Volume2, VolumeX, X } from 'lucide-react';
 import {
-  BakeryStage,
+  Flame,
+  Footprints,
+  Megaphone,
+  Sparkles,
+  Users,
+  UtensilsCrossed,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
   COLD_DRINK_RESTOCK,
   FESTIVAL_LABELS,
   FESTIVAL_OVERRIDE_OPTIONS,
   FestivalOverride,
   FestivalThemeId,
-  getNextStageDef,
-  getStageDef,
   GraphicsQuality,
   INGREDIENT_CATALOG,
   IngredientKey,
   Ingredients,
+  SPEED_UPGRADE_COSTS,
+  SpeedUpgradeKind,
   UPGRADE_COSTS,
   Upgrades,
 } from '../types/game';
 
 interface RestockDrawerProps {
   open: boolean;
-  bakeryStage: BakeryStage;
   cash: number;
-  reputation: number;
-  servedOrders: number;
   ingredients: Ingredients;
   coldDrinks: number;
   upgrades: Upgrades;
   muted: boolean;
+  soundVolume: number;
+  voiceAnnouncements: boolean;
   staffAutoWork: boolean;
   graphicsQuality: GraphicsQuality;
   festivalOverride: FestivalOverride;
   activeFestivalTheme: FestivalThemeId;
   onBuy: (key: IngredientKey) => void;
   onBuyColdDrinks: () => void;
-  onBuyUpgrade: (kind: 'oven' | 'extraCakeTable' | 'banner' | 'dineTable') => void;
-  onExpandStage: () => void;
+  onBuyUpgrade: (kind: 'extraCakeTable' | 'banner' | 'dineTable') => void;
+  onBuySpeedUpgrade: (kind: SpeedUpgradeKind) => void;
   onToggleMute: () => void;
+  onToggleVoiceAnnouncements: () => void;
+  onVolumeChange: (volume: number) => void;
   onToggleStaffAutoWork: () => void;
   onQualityChange: (q: GraphicsQuality) => void;
   onFestivalOverrideChange: (override: FestivalOverride) => void;
@@ -50,14 +61,13 @@ const QUALITY_OPTS: Array<{ id: GraphicsQuality; label: string }> = [
 
 export const RestockDrawer: React.FC<RestockDrawerProps> = ({
   open,
-  bakeryStage,
   cash,
-  reputation,
-  servedOrders,
   ingredients,
   coldDrinks,
   upgrades,
   muted,
+  soundVolume,
+  voiceAnnouncements,
   staffAutoWork,
   graphicsQuality,
   festivalOverride,
@@ -65,8 +75,10 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
   onBuy,
   onBuyColdDrinks,
   onBuyUpgrade,
-  onExpandStage,
+  onBuySpeedUpgrade,
   onToggleMute,
+  onToggleVoiceAnnouncements,
+  onVolumeChange,
   onToggleStaffAutoWork,
   onQualityChange,
   onFestivalOverrideChange,
@@ -76,22 +88,10 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
 
   if (!open) return null;
 
-  const currentStageDef = getStageDef(bakeryStage);
-  const nextStageDef = getNextStageDef(bakeryStage);
-  const canExpand = Boolean(
-    nextStageDef &&
-      cash >= nextStageDef.cost &&
-      servedOrders >= nextStageDef.minOrders &&
-      reputation >= nextStageDef.minRep,
-  );
-  const unlockedTablesCount = bakeryStage < 4 ? 2 : 4 + upgrades.extraDineTables;
-
+  const unlockedTablesCount = 4 + upgrades.extraDineTables;
   const canBuyDrinks =
-    bakeryStage >= 3 && cash >= COLD_DRINK_RESTOCK.packCost && coldDrinks < COLD_DRINK_RESTOCK.maxStock;
-  const drinksLow = bakeryStage >= 3 && coldDrinks <= 5;
-
-  const ovenMaxed = upgrades.ovenLevel >= 3;
-  const ovenCost = ovenMaxed ? 0 : UPGRADE_COSTS.oven[upgrades.ovenLevel];
+    cash >= COLD_DRINK_RESTOCK.packCost && coldDrinks < COLD_DRINK_RESTOCK.maxStock;
+  const drinksLow = coldDrinks <= 5;
 
   const bannerMaxed = upgrades.bannerLevel >= 3;
   const bannerCost = bannerMaxed ? 0 : UPGRADE_COSTS.banner[upgrades.bannerLevel];
@@ -99,19 +99,49 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
   const tablesMaxed = upgrades.extraDineTables >= 2;
   const tableCost = tablesMaxed ? 0 : UPGRADE_COSTS.dineTable[upgrades.extraDineTables];
 
+  const speedRows: Array<{
+    kind: SpeedUpgradeKind;
+    title: string;
+    subtitle: string;
+    level: number;
+    icon: React.ReactNode;
+  }> = [
+    {
+      kind: 'move',
+      title: 'Walk Speed',
+      subtitle: '+10% manager movement per level',
+      level: upgrades.moveSpeedLevel,
+      icon: <Footprints className="h-4 w-4 shrink-0 text-[#3b6c8d]" />,
+    },
+    {
+      kind: 'bake',
+      title: 'Bake Speed',
+      subtitle: '+18% mixing, proofing & baking',
+      level: upgrades.bakeSpeedLevel,
+      icon: <Flame className="h-4 w-4 shrink-0 text-[#c96026]" />,
+    },
+    {
+      kind: 'serve',
+      title: 'Service Speed',
+      subtitle: '+15% frosting, packing & crew work',
+      level: upgrades.serveSpeedLevel,
+      icon: <Zap className="h-4 w-4 shrink-0 text-[#c98a2c]" />,
+    },
+  ];
+
   return (
     <aside
-      className="modal-enter pointer-events-auto fixed z-30 flex max-h-[76vh] w-[min(340px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-[#c8963e] bg-[#faf4ea] text-[#261812] shadow-2xl"
+      className="modal-enter pointer-events-auto fixed z-30 flex max-h-[78vh] w-[min(350px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-[#c8963e] bg-[#faf4ea] text-[#261812] shadow-2xl"
       style={{
         top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 3.25rem)',
         right: 'max(0.75rem, env(safe-area-inset-right))',
       }}
-      aria-label="Restock and Upgrades Drawer"
+      aria-label="Shop and Upgrades Drawer"
     >
       <div className="flex items-center justify-between border-b border-[#dfd0b8] px-4 py-3">
         <div>
           <h2 className="font-display text-base font-bold leading-tight text-[#3b1c14]">
-            Restock & Upgrades
+            Shop & Upgrades
           </h2>
           <p className="font-mono-num text-xs font-semibold text-[#7a5436]">
             Cash ₹{cash.toLocaleString('en-IN')}
@@ -127,34 +157,31 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
         </button>
       </div>
 
-      {/* Compact tabbed switcher */}
-      <div className="grid grid-cols-2 gap-1.5 border-b border-[#e6dac6] bg-[#f1e6d5] p-2">
-        <button
-          type="button"
-          onClick={() => setTab('supplies')}
-          className={`cursor-pointer rounded-lg py-2 text-xs font-bold transition-colors ${
-            tab === 'supplies'
-              ? 'bg-[#c97f26] text-[#fffaf0]'
-              : 'text-[#5b3d2b] active:bg-[#e5d4bb]'
-          }`}
-        >
-          Supplies
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('upgrades')}
-          className={`cursor-pointer rounded-lg py-2 text-xs font-bold transition-colors ${
-            tab === 'upgrades'
-              ? 'bg-[#c97f26] text-[#fffaf0]'
-              : 'text-[#5b3d2b] active:bg-[#e5d4bb]'
-          }`}
-        >
-          Upgrades
-        </button>
+      {/* 2-tab mobile switcher */}
+      <div className="grid grid-cols-2 gap-1 border-b border-[#e6dac6] bg-[#f1e6d5] p-1.5">
+        {(
+          [
+            { id: 'supplies', label: 'Supplies' },
+            { id: 'upgrades', label: 'Upgrades' },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`cursor-pointer rounded-lg py-2 text-xs font-bold transition-colors ${
+              tab === t.id
+                ? 'bg-[#c97f26] text-[#fffaf0]'
+                : 'text-[#5b3d2b] active:bg-[#e5d4bb]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      <div className="overflow-y-auto px-4 py-2">
-        {tab === 'supplies' ? (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
+        {tab === 'supplies' && (
           <div className="divide-y divide-[#e6dac6]">
             {INGREDIENT_CATALOG.map((item) => {
               const qty = ingredients[item.key];
@@ -225,181 +252,149 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
                     : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
                 }`}
               >
-                {bakeryStage < 3
-                  ? 'Stage 3'
-                  : coldDrinks >= COLD_DRINK_RESTOCK.maxStock
-                    ? 'Full'
-                    : `+${COLD_DRINK_RESTOCK.packQty} · ₹${COLD_DRINK_RESTOCK.packCost}`}
+                {coldDrinks >= COLD_DRINK_RESTOCK.maxStock
+                  ? 'Full'
+                  : `+${COLD_DRINK_RESTOCK.packQty} · ₹${COLD_DRINK_RESTOCK.packCost}`}
               </button>
             </div>
           </div>
-        ) : (
-          <div className="divide-y divide-[#e6dac6]">
-            {/* Next Expansion Stage Card */}
-            <div className="pb-3 pt-1">
-              {nextStageDef ? (
-                <div className="rounded-lg border border-[#d4a34a] bg-[#f3e7d1] p-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1 text-xs font-bold text-[#3b1c14]">
-                        <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#c97f26]" />
-                        <span className="truncate">
-                          Stage {nextStageDef.stage}: {nextStageDef.name}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-[#6e4f39]">
-                        {nextStageDef.unlockSummary}
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono-num text-[10px] font-bold">
-                        <span className={cash >= nextStageDef.cost ? 'text-[#2e7041]' : 'text-[#9f3f2d]'}>
-                          ₹{Math.min(cash, nextStageDef.cost)}/{nextStageDef.cost}
-                        </span>
-                        <span className={servedOrders >= nextStageDef.minOrders ? 'text-[#2e7041]' : 'text-[#9f3f2d]'}>
-                          {servedOrders}/{nextStageDef.minOrders} orders
-                        </span>
-                        <span className={reputation >= nextStageDef.minRep ? 'text-[#2e7041]' : 'text-[#9f3f2d]'}>
-                          {reputation.toFixed(1)}/{nextStageDef.minRep.toFixed(1)}★
-                        </span>
-                      </div>
+        )}
+
+        {tab === 'upgrades' && (
+          <div className="space-y-4 py-1">
+            <div className="divide-y divide-[#e6dac6]">
+              <div className="flex items-center justify-between gap-2 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 shrink-0 text-[#c98a2c]" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#2d1a11]">2nd Cake Station</div>
+                    <div className="text-[11px] text-[#73543d]">Frost two cakes at once</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={upgrades.extraCakeTable || cash < UPGRADE_COSTS.extraCakeTable}
+                  onClick={() => onBuyUpgrade('extraCakeTable')}
+                  className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
+                    upgrades.extraCakeTable
+                      ? 'bg-[#e6decb] text-[#7d6c58]'
+                      : cash >= UPGRADE_COSTS.extraCakeTable
+                        ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
+                        : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
+                  }`}
+                >
+                  {upgrades.extraCakeTable ? 'Owned' : `₹${UPGRADE_COSTS.extraCakeTable}`}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <UtensilsCrossed className="h-4 w-4 shrink-0 text-[#3b6c8d]" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#2d1a11]">
+                      Extra Tables{' '}
+                      <span className="font-mono-num text-xs text-[#73543d]">
+                        {unlockedTablesCount}/6
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      disabled={!canExpand}
-                      onClick={onExpandStage}
-                      className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
-                        canExpand
-                          ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
-                          : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
-                      }`}
-                    >
-                      Expand
-                    </button>
+                    <div className="text-[11px] text-[#73543d]">Seat more dine-in guests</div>
                   </div>
                 </div>
-              ) : (
-                <div className="flex items-center gap-1.5 rounded-lg border border-[#d4a34a] bg-[#f3e7d1] px-2.5 py-2 text-xs font-bold text-[#3b1c14]">
-                  <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#c97f26]" />
-                  <span>Stage 5/5 · {currentStageDef.name} Complete!</span>
+                <button
+                  type="button"
+                  disabled={tablesMaxed || cash < tableCost}
+                  onClick={() => onBuyUpgrade('dineTable')}
+                  className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
+                    tablesMaxed
+                      ? 'bg-[#e6decb] text-[#7d6c58]'
+                      : cash >= tableCost
+                        ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
+                        : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
+                  }`}
+                >
+                  {tablesMaxed ? 'Max' : `₹${tableCost}`}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Megaphone className="h-4 w-4 shrink-0 text-[#9f3f2d]" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#2d1a11]">
+                      Roadside Banner{' '}
+                      <span className="font-mono-num text-xs text-[#73543d]">
+                        Lv {upgrades.bannerLevel}/3
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#73543d]">More highway travelers & tips</div>
+                  </div>
                 </div>
-              )}
+                <button
+                  type="button"
+                  disabled={bannerMaxed || cash < bannerCost}
+                  onClick={() => onBuyUpgrade('banner')}
+                  className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
+                    bannerMaxed
+                      ? 'bg-[#e6decb] text-[#7d6c58]'
+                      : cash >= bannerCost
+                        ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
+                        : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
+                  }`}
+                >
+                  {bannerMaxed ? 'Max' : `₹${bannerCost}`}
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 py-3">
-              <div className="flex items-center gap-2.5">
-                <Flame className="h-4 w-4 shrink-0 text-[#c96026]" />
-                <div>
-                  <div className="text-sm font-semibold text-[#2d1a11]">
-                    Oven Speed <span className="font-mono-num text-xs text-[#73543d]">Lv {upgrades.ovenLevel}/3</span>
-                  </div>
-                  <div className="text-[11px] text-[#73543d]">Faster mixing & baking</div>
-                </div>
+            {/* 3 Speed Upgrades */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#7a5436]">
+                Speed Upgrades
               </div>
-              <button
-                type="button"
-                disabled={ovenMaxed || cash < ovenCost}
-                onClick={() => onBuyUpgrade('oven')}
-                className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
-                  ovenMaxed
-                    ? 'bg-[#e6decb] text-[#7d6c58]'
-                    : cash >= ovenCost
-                      ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
-                      : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
-                }`}
-              >
-                {ovenMaxed ? 'Max' : `₹${ovenCost}`}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 py-3">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="h-4 w-4 shrink-0 text-[#c98a2c]" />
-                <div>
-                  <div className="text-sm font-semibold text-[#2d1a11]">2nd Cake Station</div>
-                  <div className="text-[11px] text-[#73543d]">
-                    {bakeryStage < 3 ? 'Unlocks at Stage 3' : 'Frost two cakes at once'}
-                  </div>
-                </div>
+              <div className="divide-y divide-[#e6dac6] rounded-lg border border-[#e6dac6] bg-[#fffaf2] px-3">
+                {speedRows.map((row) => {
+                  const costs = SPEED_UPGRADE_COSTS[row.kind];
+                  const maxed = row.level >= costs.length;
+                  const cost = maxed ? 0 : costs[row.level];
+                  const canBuy = !maxed && cash >= cost;
+                  return (
+                    <div key={row.kind} className="flex items-center justify-between gap-2 py-2.5">
+                      <div className="flex items-center gap-2">
+                        {row.icon}
+                        <div>
+                          <div className="text-xs font-bold text-[#2d1a11]">
+                            {row.title}{' '}
+                            <span className="font-mono-num text-[#73543d]">
+                              Lv {row.level}/{costs.length}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-[#73543d]">{row.subtitle}</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={maxed || !canBuy}
+                        onClick={() => onBuySpeedUpgrade(row.kind)}
+                        className={`min-h-[34px] shrink-0 cursor-pointer rounded-lg px-2.5 py-1 font-mono-num text-xs font-bold ${
+                          maxed
+                            ? 'bg-[#e6decb] text-[#7d6c58]'
+                            : canBuy
+                              ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
+                              : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
+                        }`}
+                      >
+                        {maxed ? 'Max' : `₹${cost.toLocaleString('en-IN')}`}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                disabled={bakeryStage < 3 || upgrades.extraCakeTable || cash < UPGRADE_COSTS.extraCakeTable}
-                onClick={() => onBuyUpgrade('extraCakeTable')}
-                className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
-                  upgrades.extraCakeTable
-                    ? 'bg-[#e6decb] text-[#7d6c58]'
-                    : bakeryStage >= 3 && cash >= UPGRADE_COSTS.extraCakeTable
-                      ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
-                      : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
-                }`}
-              >
-                {bakeryStage < 3
-                  ? 'Stage 3'
-                  : upgrades.extraCakeTable
-                    ? 'Owned'
-                    : `₹${UPGRADE_COSTS.extraCakeTable}`}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 py-3">
-              <div className="flex items-center gap-2.5">
-                <Megaphone className="h-4 w-4 shrink-0 text-[#9f3f2d]" />
-                <div>
-                  <div className="text-sm font-semibold text-[#2d1a11]">
-                    Roadside Banner <span className="font-mono-num text-xs text-[#73543d]">Lv {upgrades.bannerLevel}/3</span>
-                  </div>
-                  <div className="text-[11px] text-[#73543d]">
-                    {bakeryStage < 5 ? 'Unlocks at Stage 5' : 'More highway travelers & tips'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={bakeryStage < 5 || bannerMaxed || cash < bannerCost}
-                onClick={() => onBuyUpgrade('banner')}
-                className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
-                  bannerMaxed
-                    ? 'bg-[#e6decb] text-[#7d6c58]'
-                    : bakeryStage >= 5 && cash >= bannerCost
-                      ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
-                      : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
-                }`}
-              >
-                {bakeryStage < 5 ? 'Stage 5' : bannerMaxed ? 'Max' : `₹${bannerCost}`}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 py-3">
-              <div className="flex items-center gap-2.5">
-                <UtensilsCrossed className="h-4 w-4 shrink-0 text-[#3b6c8d]" />
-                <div>
-                  <div className="text-sm font-semibold text-[#2d1a11]">
-                    Extra Tables <span className="font-mono-num text-xs text-[#73543d]">{unlockedTablesCount}/6</span>
-                  </div>
-                  <div className="text-[11px] text-[#73543d]">
-                    {bakeryStage < 4 ? 'Unlocks at Stage 4' : 'Seat more dine-in guests'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={bakeryStage < 4 || tablesMaxed || cash < tableCost}
-                onClick={() => onBuyUpgrade('dineTable')}
-                className={`min-h-[36px] shrink-0 cursor-pointer rounded-lg px-3 py-1.5 font-mono-num text-xs font-bold ${
-                  tablesMaxed
-                    ? 'bg-[#e6decb] text-[#7d6c58]'
-                    : bakeryStage >= 4 && cash >= tableCost
-                      ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
-                      : 'cursor-not-allowed bg-[#dfd5c5] text-[#968371]'
-                }`}
-              >
-                {bakeryStage < 4 ? 'Stage 4' : tablesMaxed ? 'Max' : `₹${tableCost}`}
-              </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Subtle footer inside closed-by-default drawer for festival theme, staff auto-work, sound & graphics quality */}
+      {/* Compact footer for festival theme, staff auto-work, sound & graphics quality */}
       <div className="space-y-2 border-t border-[#e6dac6] bg-[#f1e6d5] px-3 py-2.5">
         <label className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#5c3d2a]">
           <span>Festival Theme</span>
@@ -418,11 +413,34 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
             ))}
           </select>
         </label>
-        {bakeryStage < 5 && (
-          <p className="text-[10px] font-medium text-[#7a5436]">
-            Full festival lighting & flex boards unlock at Stage 5
-          </p>
-        )}
+
+        <div className="flex items-center gap-2 text-[11px] font-bold text-[#5c3d2a]">
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[#d6c2a5] bg-[#faf4ea] px-2 py-1 text-[11px] font-bold text-[#3b2419]"
+          >
+            {muted || soundVolume <= 0.01 ? (
+              <VolumeX className="h-3.5 w-3.5" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
+            <span>{muted ? 'Muted' : 'Audio'}</span>
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={muted ? 0 : Math.round(soundVolume * 100)}
+            onChange={(e) => onVolumeChange(Number(e.target.value) / 100)}
+            aria-label="Audio Volume"
+            className="h-1.5 w-full cursor-pointer accent-[#c97f26]"
+          />
+          <span className="w-8 text-right font-mono-num text-[10px] font-bold text-[#6e4f39]">
+            {muted ? 0 : Math.round(soundVolume * 100)}%
+          </span>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5">
@@ -441,16 +459,24 @@ export const RestockDrawer: React.FC<RestockDrawerProps> = ({
 
             <button
               type="button"
-              onClick={onToggleMute}
-              aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#d6c2a5] bg-[#faf4ea] px-2 py-1.5 text-[11px] font-bold text-[#3b2419]"
+              onClick={onToggleVoiceAnnouncements}
+              aria-label="Toggle local voice clips"
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition-colors ${
+                voiceAnnouncements
+                  ? 'border-[#c97f26] bg-[#c97f26] text-[#fffaf0]'
+                  : 'border-[#d6c2a5] bg-[#faf4ea] text-[#5e4736]'
+              }`}
             >
-              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              <span>{muted ? 'Off' : 'On'}</span>
+              <Megaphone className="h-3.5 w-3.5" />
+              <span>Voice: {voiceAnnouncements ? 'ON' : 'OFF'}</span>
             </button>
           </div>
 
-          <div className="inline-flex items-center gap-0.5 rounded-lg border border-[#d6c2a5] bg-[#faf4ea] p-0.5" role="group" aria-label="Graphics Quality">
+          <div
+            className="inline-flex items-center gap-0.5 rounded-lg border border-[#d6c2a5] bg-[#faf4ea] p-0.5"
+            role="group"
+            aria-label="Graphics Quality"
+          >
             {QUALITY_OPTS.map((q) => (
               <button
                 key={q.id}

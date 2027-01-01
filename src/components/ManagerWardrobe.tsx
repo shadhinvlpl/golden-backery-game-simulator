@@ -25,7 +25,6 @@ interface ManagerWardrobeProps {
   open: boolean;
   appearance: ManagerAppearance;
   cash: number;
-  reputation: number;
   staffUniform: StaffUniformId;
   unlockedStaffUniforms: StaffUniformId[];
   festivalOverride: FestivalOverride;
@@ -124,7 +123,6 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
   open,
   appearance,
   cash,
-  reputation,
   staffUniform,
   unlockedStaffUniforms,
   festivalOverride,
@@ -242,7 +240,6 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
         yawRef.current += 0.0035;
       }
       rig.group.rotation.y = yawRef.current;
-      // Subtle breathing idle so the wardrobe preview feels alive
       rig.torso.rotation.x = Math.sin(t * 1.8) * 0.018;
       rig.armL.rotation.z = 0.08 + Math.sin(t * 1.8) * 0.015;
       rig.armR.rotation.z = -0.08 - Math.sin(t * 1.8) * 0.015;
@@ -334,7 +331,7 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
           <button
             type="button"
             onClick={() => {
-              yawRef.current = Math.PI; // Peek from the follow-camera back view
+              yawRef.current = Math.PI;
               renderNowRef.current?.();
             }}
             className="absolute bottom-3 left-3 z-10 cursor-pointer rounded-lg border border-[#c9b08e] bg-[#faf4ea]/95 px-2.5 py-1.5 text-[11px] font-bold text-[#4a2b1c] shadow-sm active:bg-[#e5d4bb]"
@@ -366,9 +363,11 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
           <div className="flex items-center justify-between border-b border-[#dfd0b8] px-4 py-3">
             <div>
               <h2 className="font-display text-lg font-bold leading-tight text-[#3b1c14]">
-                Manager Wardrobe
+                Wardrobe & Uniforms
               </h2>
-              <p className="text-xs text-[#7a5436]">Changes save & appear in the bakery</p>
+              <p className="font-mono-num text-xs font-semibold text-[#7a5436]">
+                Cash ₹{cash.toLocaleString('en-IN')} · Manager look & crew gear
+              </p>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -436,8 +435,15 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
                               : 'border-[#dfd0b8] bg-[#fffaf2] text-[#452c1f] active:bg-[#f0e3cf]'
                           }`}
                         >
-                          <div className="text-xs font-bold">{preset.label}</div>
-                          <div className="mt-0.5 text-[11px] text-[#75533a]">{preset.desc}</div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold">{preset.label}</span>
+                            {active && (
+                              <span className="font-mono-num text-[10px] font-bold text-[#9f5c16]">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-[#75533a]">{preset.desc}</div>
                         </button>
                       );
                     })}
@@ -467,13 +473,13 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
                           key={opt.id}
                           type="button"
                           onClick={() => update('headwear', opt.id)}
-                          className={`cursor-pointer rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                          className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
                             active
                               ? 'border-[#b9711e] bg-[#c97f26] text-[#fffaf0]'
                               : 'border-[#dfd0b8] bg-[#fffaf2] text-[#452c1f] active:bg-[#f0e3cf]'
                           }`}
                         >
-                          {opt.label}
+                          <span>{opt.label}</span>
                         </button>
                       );
                     })}
@@ -513,7 +519,7 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
                   <button
                     type="button"
                     onClick={() => update('glasses', !appearance.glasses)}
-                    className={`min-h-[34px] cursor-pointer rounded-lg px-3.5 text-xs font-bold transition-colors ${
+                    className={`min-h-[34px] cursor-pointer rounded-lg px-3.5 font-mono-num text-xs font-bold transition-colors ${
                       appearance.glasses
                         ? 'bg-[#3a7d4c] text-[#f4fcf6]'
                         : 'border border-[#d6c2a5] bg-[#f4eadb] text-[#5e4736]'
@@ -552,16 +558,13 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between text-[11px] font-bold text-[#7a5436]">
                   <span className="uppercase tracking-wider">Entire Crew Uniforms</span>
-                  <span className="font-mono-num">
-                    ₹{cash.toLocaleString('en-IN')} · {reputation.toFixed(1)}★
-                  </span>
+                  <span className="font-mono-num">₹{cash.toLocaleString('en-IN')}</span>
                 </div>
                 <div className="space-y-2">
                   {STAFF_UNIFORMS.map((u) => {
                     const unlocked = unlockedStaffUniforms.includes(u.id);
                     const equipped = staffUniform === u.id;
-                    const repFree = !unlocked && reputation >= u.minRep;
-                    const canBuy = !unlocked && (repFree || cash >= u.cost);
+                    const canBuy = !unlocked && cash >= u.cost;
                     return (
                       <div
                         key={u.id}
@@ -586,9 +589,10 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
                               )}
                             </span>
                           </div>
-                          <div className="mt-0.5 text-[11px] text-[#75533a]">
-                            {u.desc}
+                          <div className="mt-0.5 text-[10px] font-semibold text-[#2e7041]">
+                            {u.perk}
                           </div>
+                          <div className="mt-0.5 text-[10px] text-[#75533a]">{u.desc}</div>
                         </div>
 
                         <button
@@ -600,20 +604,16 @@ export const ManagerWardrobe: React.FC<ManagerWardrobeProps> = ({
                               ? 'cursor-default bg-[#3a7d4c] text-[#f4fcf6]'
                               : unlocked
                                 ? 'bg-[#c97f26] text-[#fffaf0] active:bg-[#a6671a]'
-                                : repFree
-                                  ? 'bg-[#3a7d4c] text-[#f4fcf6] active:bg-[#2c623a]'
-                                  : canBuy
-                                    ? 'bg-[#1c4f82] text-[#f2f8ff] active:bg-[#14395e]'
-                                    : 'cursor-not-allowed bg-[#e3d7c6] text-[#8a7562]'
+                                : canBuy
+                                  ? 'bg-[#1c4f82] text-[#f2f8ff] active:bg-[#14395e]'
+                                  : 'cursor-not-allowed bg-[#e3d7c6] text-[#8a7562]'
                           }`}
                         >
                           {equipped
                             ? 'Active'
                             : unlocked
                               ? 'Equip'
-                              : repFree
-                                ? `Free (${u.minRep.toFixed(1)}★)`
-                                : `₹${u.cost}`}
+                              : `₹${u.cost.toLocaleString('en-IN')}`}
                         </button>
                       </div>
                     );

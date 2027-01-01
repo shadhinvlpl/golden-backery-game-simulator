@@ -3,6 +3,8 @@ import { MaterialLibrary } from './models';
 
 export interface BakeryDetailsController {
   root: THREE.Group;
+  speakerPos: THREE.Vector3;
+  triggerSoundboxPulse: (duration?: number) => void;
   update: (elapsed: number, duskFactor: number) => void;
   setStage: (stage: number) => void;
 }
@@ -547,9 +549,73 @@ export function buildBakeryDetails(
   const lampCenters = [-18, -2, 14];
   root.add(mothInst);
 
+  // Exterior Kerala-style Horn Loudspeaker / Soundbox above front entrance arch (right side)
+  const speakerPos = new THREE.Vector3(3.48, 2.72, 9.18);
+  const speakerGroup = new THREE.Group();
+  speakerGroup.position.copy(speakerPos);
+  speakerGroup.rotation.y = 0.22; // Angled slightly toward sidewalk & highway traffic
+
+  const spMountPlate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.06), mats.darkSteel);
+  spMountPlate.position.set(0, -0.04, -0.14);
+  const spArm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.26), mats.darkSteel);
+  spArm.position.set(0, 0, -0.02);
+  // Compact outdoor soundbox amp unit beneath bracket
+  const spAmpBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.16, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.45, metalness: 0.35 }),
+  );
+  spAmpBox.position.set(0, -0.18, -0.06);
+  const spLedMat = new THREE.MeshBasicMaterial({ color: 0xffc857 });
+  const spLed = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), spLedMat);
+  spLed.position.set(0.08, -0.15, 0.015);
+  // Driver capsule + flared aluminum horn bell
+  const spDriver = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.16, 12), mats.darkSteel);
+  spDriver.rotation.x = Math.PI / 2;
+  spDriver.position.set(0, 0.04, 0.06);
+  const spHornMat = new THREE.MeshStandardMaterial({
+    color: 0xe6e0d4,
+    roughness: 0.32,
+    metalness: 0.55,
+    side: THREE.DoubleSide,
+  });
+  const spHornBell = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.07, 0.28, 16, 1, true), spHornMat);
+  spHornBell.rotation.x = -Math.PI / 2;
+  spHornBell.position.set(0, 0.04, 0.24);
+  const spHornRim = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.018, 6, 18), mats.brass);
+  spHornRim.position.set(0, 0.04, 0.38);
+  const spPlug = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.16, 10), mats.darkSteel);
+  spPlug.rotation.x = Math.PI / 2;
+  spPlug.position.set(0, 0.04, 0.24);
+
+  // Two translucent pulsing wave rings emitted in front of horn mouth during announcements
+  const pulseWaves: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phaseOffset: number }> = [];
+  for (let wi = 0; wi < 2; wi++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffd76a,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.018, 6, 20), mat);
+    mesh.position.set(0, 0.04, 0.42);
+    mesh.visible = false;
+    speakerGroup.add(mesh);
+    pulseWaves.push({ mesh, mat, phaseOffset: wi * 0.5 });
+  }
+  speakerGroup.add(spMountPlate, spArm, spAmpBox, spLed, spDriver, spHornBell, spHornRim, spPlug);
+  root.add(speakerGroup);
+
   let lastSec = -1;
+  let adPulseUntil = -1;
+  let latestElapsed = 0;
+
+  const triggerSoundboxPulse = (duration = 4.6) => {
+    adPulseUntil = latestElapsed + duration;
+  };
 
   const update = (elapsed: number, duskFactor: number) => {
+    latestElapsed = elapsed;
     // 1. Update real-device wall clock hands
     const now = new Date();
     const s = now.getSeconds();
@@ -567,7 +633,22 @@ export function buildBakeryDetails(
       fanRotors[i].rotation.y = elapsed * (3.8 + i * 0.4);
     }
 
-    // 3. Subtle streetlamp moths visible only near dusk/night
+    // 3. Exterior horn speaker subtle sound pulse rings during active promo announcement
+    const pulsing = elapsed < adPulseUntil;
+    spLedMat.color.setHex(pulsing ? 0x62ff95 : 0xffc857);
+    for (let i = 0; i < pulseWaves.length; i++) {
+      const pw = pulseWaves[i];
+      pw.mesh.visible = pulsing;
+      if (pulsing) {
+        const t = ((elapsed * 1.35) + pw.phaseOffset) % 1;
+        pw.mesh.position.z = 0.42 + t * 0.68;
+        const sc = 0.9 + t * 1.35;
+        pw.mesh.scale.set(sc, sc, 1);
+        pw.mat.opacity = Math.sin(t * Math.PI) * 0.62;
+      }
+    }
+
+    // 4. Subtle streetlamp moths visible only near dusk/night
     const mothVis = THREE.MathUtils.clamp((duskFactor - 0.35) / 0.5, 0, 1);
     mothMat.opacity = mothVis * 0.72;
     mothInst.visible = mothVis > 0.02;
@@ -595,5 +676,5 @@ export function buildBakeryDetails(
     exteriorExpansionGroup.visible = stage >= 4;
   };
 
-  return { root, update, setStage };
+  return { root, speakerPos, triggerSoundboxPulse, update, setStage };
 }

@@ -4,7 +4,6 @@ import {
   ActiveEventHud,
   BakerBadge,
   BAKERY_MENU,
-  BakeryStage,
   COLD_DRINK_RESTOCK,
   CompetitionHud,
   DEFAULT_MANAGER_APPEARANCE,
@@ -15,25 +14,28 @@ import {
   FestivalThemeId,
   FloatingPopup,
   GamePhase,
-  getNextStageDef,
   GraphicsQuality,
   HudSnapshot,
   INGREDIENT_CATALOG,
   IngredientKey,
   Ingredients,
   InteractPrompt,
+  MALAYALAM_CUSTOMER_LINES,
   ManagerAppearance,
   PRICES,
   RECIPES,
   resolveFestivalTheme,
   RevenueSplit,
+  SPEED_UPGRADE_COSTS,
+  SpeedUpgradeKind,
   STAFF_UNIFORMS,
+  StaffRoleId,
   StaffUniformId,
   StationId,
   UPGRADE_COSTS,
   Upgrades,
 } from '../types/game';
-import { BakeryAudio } from './audio';
+import { BakeryAudio, CustomerVoiceSlot } from './audio';
 import {
   ArticulatedPersonRig,
   buildBakeryShell,
@@ -76,6 +78,7 @@ import {
   createSkyGradientTexture,
   createSteamSpriteTexture,
   drawProgressBar,
+  OrderBubbleKind,
 } from './textures';
 
 interface StationProgressWidget {
@@ -112,16 +115,13 @@ interface CustomerActor {
   patienceBar: StationProgressWidget;
   clickProxy: THREE.Mesh;
   servedHappy: boolean;
+  speechLine: string;
+  impatientSpoken: boolean;
+  greetedNear: boolean;
+  happyBubbleTimer: number;
 }
 
-type StaffRoleId =
-  | 'baker_bread'
-  | 'baker_cake'
-  | 'baker_hatch'
-  | 'counter'
-  | 'cashier'
-  | 'traveler'
-  | 'busser';
+// StaffRoleId is imported from ../types/game
 
 interface NpcBakerActor {
   roleId: StaffRoleId;
@@ -137,6 +137,7 @@ interface NpcBakerActor {
   cleaningTableIdx: number;
   cleaningTimer: number;
   workAnimTimer: number;
+  lastVoiceAt: number;
 }
 
 interface TrafficVehicle {
@@ -188,6 +189,10 @@ const CAM_SHOULDER = 0.26;
 const CAM_MIN_PITCH = -0.18;
 const CAM_MAX_PITCH = 0.62;
 const AMBIENT_CYCLE_SECONDS = 200;
+const SOUNDBOX_MAX_RADIUS = 12.5;
+const CUSTOMER_BUBBLE_RADIUS = 4.0;
+const CUSTOMER_VOICE_RADIUS = 3.6;
+const STAFF_VOICE_RADIUS = 3.0;
 
 interface ColliderBox {
   minX: number;
@@ -211,16 +216,8 @@ function dampAngle(current: number, target: number, lambda: number, dt: number):
 
 function pickMenuLabel(category: 'savory' | 'cake' | 'drink'): string {
   const list = BAKERY_MENU.filter((m) => m.category === category);
-  if (list.length === 0) return category === 'cake' ? 'Cake' : category === 'drink' ? 'Drink' : 'Bread';
   return list[Math.floor(Math.random() * list.length)].label;
 }
-
-const SAVORY_LABELS = BAKERY_MENU.filter((m) => m.category === 'savory').map((m) => m.label);
-const CAKE_LABELS = BAKERY_MENU.filter((m) => m.category === 'cake').map((m) => m.label);
-const DRINK_LABELS = BAKERY_MENU.filter((m) => m.category === 'drink').map((m) => m.label);
-void SAVORY_LABELS;
-void CAKE_LABELS;
-void DRINK_LABELS;
 
 const _walkPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.04);
 const _hitPoint = new THREE.Vector3();
@@ -304,17 +301,24 @@ export class BakeryEngine {
 
   // Simulation state (unlimited continuous shift — no day timer/levels)
   private phase: GamePhase = 'title';
-  private bakeryStage: BakeryStage = 1;
+  private soundVolume = 0.75;
   private graphicsQuality: GraphicsQuality = 'medium';
-  private cash = 280;
-  private reputation = 3.0;
+  private cash = 350;
+  private reputation = 4.2;
   private autoInteract = false;
   private autoInteractCooldown = 0;
   private staffAutoWork = true;
   private staffTaskTimer = 0.8;
-  private upgrades: Upgrades = { ovenLevel: 0, extraCakeTable: false, bannerLevel: 0, extraDineTables: 0 };
-  private ingredients: Ingredients = { flour: 8, sugar: 6, butter: 4, eggs: 4, cream: 3 };
-  private coldDrinks = 0;
+  private upgrades: Upgrades = {
+    moveSpeedLevel: 0,
+    bakeSpeedLevel: 0,
+    serveSpeedLevel: 0,
+    extraCakeTable: false,
+    bannerLevel: 0,
+    extraDineTables: 0,
+  };
+  private ingredients: Ingredients = { flour: 8, sugar: 6, butter: 5, eggs: 4, cream: 4 };
+  private coldDrinks = 8;
   private revenue: RevenueSplit = { traveler: 0, parcel: 0, dineIn: 0, cakeDisplay: 0, coldDrinks: 0 };
   private servedOrders = 0;
 
@@ -336,10 +340,12 @@ export class BakeryEngine {
   private ovenBreadBusy = false;
   private ovenBreadTimer = 0;
   private ovenBreadDuration = 4.2;
+  private breadBeepPlayed = false;
 
   private ovenCakeBusy = false;
   private ovenCakeTimer = 0;
   private ovenCakeDuration = 4.2;
+  private cakeBeepPlayed = false;
 
   private shelfBread = 0;
   private shelfCakes = 0;
@@ -364,6 +370,7 @@ export class BakeryEngine {
   private managerYaw = Math.PI; // facing -Z into the shop
   private managerVel = new THREE.Vector3();
   private managerWalkPhase = 0;
+  private lastStrideIndex = 0;
   private walkTarget: THREE.Vector3 | null = null;
   private pendingInteractId: StationId | null = null;
 
@@ -414,6 +421,12 @@ export class BakeryEngine {
   private festivalDecor: FestivalDecorController | null = null;
   private bakeryDetails: BakeryDetailsController | null = null;
 
+  // Exterior-only Soundbox & strict proximity Malayalam voice state (no TTS, no ad captions)
+  private voiceAnnouncements = true;
+  private adAnnounceTimer = 3.5;
+
+  private skyDome!: THREE.Mesh;
+
   // Dynamic DPR scaling & tab-hidden pause state
   private dynamicDpr = 1.0;
   private perfAccumTime = 0;
@@ -432,16 +445,16 @@ export class BakeryEngine {
     this.audio = new BakeryAudio();
 
     const saved = loadProgress();
-    this.bakeryStage = saved.bakeryStage;
+    this.soundVolume = saved.soundVolume;
     this.cash = saved.cash;
     this.reputation = saved.reputation;
     this.servedOrders = saved.servedOrders;
     this.upgrades = { ...saved.upgrades };
     this.ingredients = { ...saved.ingredients };
     this.coldDrinks = saved.coldDrinks;
-    this.breadReady = this.bakeryStage === 1 ? 3 : 5;
-    this.displayCakes = this.bakeryStage >= 3 ? 2 : 0;
-    this.packedParcels = this.bakeryStage >= 4 ? 2 : 0;
+    this.breadReady = 4;
+    this.displayCakes = 2;
+    this.packedParcels = 1;
     this.graphicsQuality = saved.graphicsQuality;
     this.autoInteract = saved.autoInteract;
     this.staffAutoWork = saved.staffAutoWork;
@@ -458,7 +471,10 @@ export class BakeryEngine {
     this.applyStaffUniformColors(this.staffUniform);
     this.festivalOverride = saved.festivalOverride;
     this.activeFestivalTheme = resolveFestivalTheme(this.festivalOverride);
+    this.voiceAnnouncements = saved.voiceAnnouncements;
     this.audio.setMuted(saved.muted);
+    this.audio.setVolume(this.soundVolume);
+    this.audio.setVoiceEnabled(this.voiceAnnouncements);
 
     this.isSoftwareGl = detectSoftwareWebGL();
     this.renderer = new THREE.WebGLRenderer({
@@ -520,13 +536,14 @@ export class BakeryEngine {
   }
 
   private buildSkyAndLights(): void {
-    const skyGeo = new THREE.SphereGeometry(180, 18, 12);
+    const skyGeo = new THREE.SphereGeometry(195, 18, 12);
     const skyMat = new THREE.MeshBasicMaterial({
       map: createSkyGradientTexture(),
       side: THREE.BackSide,
       fog: false,
     });
-    this.scene.add(new THREE.Mesh(skyGeo, skyMat));
+    this.skyDome = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(this.skyDome);
 
     this.hemiLight = new THREE.HemisphereLight(0xcbe0f5, 0x8d6e4c, 0.9);
     this.scene.add(this.hemiLight);
@@ -588,14 +605,55 @@ export class BakeryEngine {
     return { sprite, ctx, texture };
   }
 
-  private getBubbleTex(kind: 'bread' | 'cake' | 'parcel' | 'pay' | 'clear' | 'drink', label: string): THREE.CanvasTexture {
-    const key = `${kind}|${label}`;
+  private getBubbleTex(kind: OrderBubbleKind, label: string, speechText?: string): THREE.CanvasTexture {
+    const key = `${kind}|${label}|${speechText ?? ''}`;
     let tex = this.bubbleTexCache.get(key);
     if (!tex) {
-      tex = createOrderBubbleTexture(kind, label, this.maxAnisotropy);
+      tex = createOrderBubbleTexture(kind, label, this.maxAnisotropy, speechText);
       this.bubbleTexCache.set(key, tex);
     }
     return tex;
+  }
+
+  private pickCustomerSpeech(kind: 'bread' | 'cake' | 'parcel' | 'drink'): string {
+    if (kind === 'cake') {
+      const list = MALAYALAM_CUSTOMER_LINES.cake;
+      return list[Math.floor(Math.random() * list.length)];
+    }
+    if (kind === 'parcel') return MALAYALAM_CUSTOMER_LINES.parcel[0];
+    return MALAYALAM_CUSTOMER_LINES.snacks[0];
+  }
+
+  private isSameAcousticZone(az: number, bz: number): boolean {
+    if ((az < -2.5) !== (bz < -2.5)) return false;
+    if ((az >= 8.75) !== (bz >= 8.75)) return false;
+    return true;
+  }
+
+  private getSoundboxProximity(): number {
+    const sp = this.bakeryDetails?.speakerPos;
+    if (!sp || this.managerPos.z < 8.6) return 0;
+    const doorFade = THREE.MathUtils.clamp((this.managerPos.z - 8.6) / 1.15, 0, 1);
+    const dist = Math.hypot(this.managerPos.x - sp.x, this.managerPos.z - sp.z);
+    if (dist >= SOUNDBOX_MAX_RADIUS) return 0;
+    const distFade = Math.pow(1 - dist / SOUNDBOX_MAX_RADIUS, 1.55);
+    return doorFade * distFade;
+  }
+
+  private showHappyBubble(c: CustomerActor): void {
+    const line = MALAYALAM_CUSTOMER_LINES.happy[0];
+    const mat = c.bubble.material as THREE.SpriteMaterial;
+    mat.map = this.getBubbleTex('happy', '', line);
+    mat.needsUpdate = true;
+    c.bubble.scale.set(2.05, 0.74, 1);
+    c.happyBubbleTimer = 2.0;
+    const dist = Math.hypot(this.managerPos.x - c.pos.x, this.managerPos.z - c.pos.z);
+    const inZone = this.isSameAcousticZone(this.managerPos.z, c.pos.z);
+    c.bubble.visible = inZone && dist <= CUSTOMER_BUBBLE_RADIUS;
+    if (inZone && dist <= CUSTOMER_VOICE_RADIUS) {
+      const distFactor = Math.max(0, 1 - dist / CUSTOMER_VOICE_RADIUS);
+      this.audio.playCustomerVoice('paid', distFactor);
+    }
   }
 
   private registerClickable(id: StationId, targetObj: THREE.Object3D, w: number, h: number, d: number, cx = 0, cy = h / 2, cz = 0): void {
@@ -618,7 +676,7 @@ export class BakeryEngine {
     this.scene.add(this.shell.group);
     this.shell.roadsideHoarding.setLevel(this.upgrades.bannerLevel);
 
-    // Real-time seasonal festival decorations (full exterior signs & props unlock at Stage 5)
+    // Real-time seasonal festival decorations
     this.festivalDecor = buildFestivalDecorController(this.maxAnisotropy, {
       mainSignMat: this.shell.mainSignMat,
       entrySignMat: this.shell.entrySignMat,
@@ -636,14 +694,16 @@ export class BakeryEngine {
     this.rivalSignMat = rival.signMat;
     this.scene.add(rival.group);
 
-    const shopSpecs: Array<[number, number, number, number, number, number, number]> = [
-      [-46.5, -3.5, 11.5, 8.2, 11.0, 0xead8c0, 0x9f3f2d],
-      [31.5, -4.5, 13.0, 7.0, 11.0, 0xdfe3dc, 0x457051],
-      [46.0, -3.8, 12.0, 5.8, 10.0, 0xdccbb4, 0xc97f26],
+    const shopSpecs: Array<[number, number, number, number, number, number, number, number]> = [
+      [-46.5, -3.5, 11.5, 8.2, 11.0, 0xead8c0, 0x9f3f2d, 0],
+      [-60.5, -4.2, 12.2, 6.8, 10.6, 0xdfe3dc, 0x457051, 0],
+      [-24.0, 31.5, 12.4, 6.0, 10.2, 0xdccbb4, 0xc97f26, Math.PI],
+      [22.0, 31.5, 12.8, 6.4, 10.4, 0xe4ddd0, 0x3b6c8d, Math.PI],
     ];
-    for (const [sx, sz, w, h, d, wc, ac] of shopSpecs) {
+    for (const [sx, sz, w, h, d, wc, ac, rotY] of shopSpecs) {
       const shop = buildNeighborShop(this.mats, w, h, d, wc, ac);
       shop.position.set(sx, 0, sz);
+      shop.rotation.y = rotY;
       this.scene.add(shop);
     }
 
@@ -856,34 +916,34 @@ export class BakeryEngine {
       // Front facade wall with open entrance gap (X: 0.1..3.1)
       { minX: -19.5, maxX: 0.1, minZ: 8.7, maxZ: 9.4 },
       { minX: 3.1, maxX: 19.5, minZ: 8.7, maxZ: 9.4 },
-      // Tall solid interior dividing wall separating kitchen & customers (Stage 2+) with staff door gap (X: 5.4..7.0)
-      { minX: -19.5, maxX: 5.42, minZ: -2.9, maxZ: -2.1, active: () => this.bakeryStage >= 2 },
-      { minX: 6.98, maxX: 19.5, minZ: -2.9, maxZ: -2.1, active: () => this.bakeryStage >= 2 },
+      // Solid interior dividing wall separating kitchen & customers with staff door gap (X: 5.4..7.0)
+      { minX: -19.5, maxX: 5.42, minZ: -2.9, maxZ: -2.1 },
+      { minX: 6.98, maxX: 19.5, minZ: -2.9, maxZ: -2.1 },
       // Front-of-house counters & fixtures (wide aisles behind every counter)
-      { minX: -14.3, maxX: -10.1, minZ: 1.05, maxZ: 2.55, active: () => this.bakeryStage >= 4 }, // parcel_counter
-      { minX: -7.1, maxX: -1.3, minZ: 1.0, maxZ: 2.6, active: () => this.bakeryStage >= 3 }, // display_counter
-      { minX: -0.7, maxX: 1.1, minZ: 1.05, maxZ: 2.2, active: () => this.bakeryStage >= 3 }, // visi_cooler
+      { minX: -14.3, maxX: -10.1, minZ: 1.05, maxZ: 2.55 }, // parcel_counter
+      { minX: -7.1, maxX: -1.3, minZ: 1.0, maxZ: 2.6 }, // display_counter
+      { minX: -0.7, maxX: 1.1, minZ: 1.05, maxZ: 2.2 }, // visi_cooler
       { minX: 2.3, maxX: 4.7, minZ: 1.15, maxZ: 2.5 }, // cash_counter
-      // Dining Hall tables (2 humble starter tables; 3-4 at Stage 4; 5-6 upgradeable)
+      // Dining Hall tables (4 starter + 2 upgradeable)
       { minX: 8.2, maxX: 10.2, minZ: 0.15, maxZ: 1.45 }, // dine_1
       { minX: 11.8, maxX: 13.8, minZ: 0.15, maxZ: 1.45 }, // dine_2
-      { minX: 15.2, maxX: 17.2, minZ: 0.15, maxZ: 1.45, active: () => this.bakeryStage >= 4 }, // dine_3
-      { minX: 8.2, maxX: 10.2, minZ: 4.55, maxZ: 5.85, active: () => this.bakeryStage >= 4 }, // dine_4
-      { minX: 11.8, maxX: 13.8, minZ: 4.55, maxZ: 5.85, active: () => this.bakeryStage >= 4 && this.upgrades.extraDineTables >= 1 },
-      { minX: 15.2, maxX: 17.2, minZ: 4.55, maxZ: 5.85, active: () => this.bakeryStage >= 4 && this.upgrades.extraDineTables >= 2 },
+      { minX: 15.2, maxX: 17.2, minZ: 0.15, maxZ: 1.45 }, // dine_3
+      { minX: 8.2, maxX: 10.2, minZ: 4.55, maxZ: 5.85 }, // dine_4
+      { minX: 11.8, maxX: 13.8, minZ: 4.55, maxZ: 5.85, active: () => this.upgrades.extraDineTables >= 1 },
+      { minX: 15.2, maxX: 17.2, minZ: 4.55, maxZ: 5.85, active: () => this.upgrades.extraDineTables >= 2 },
       // Kitchen machines, islands, racks & cake workbenches
-      { minX: -15.7, maxX: -13.9, minZ: -11.7, maxZ: -9.9, active: () => this.bakeryStage >= 2 }, // mixer
-      { minX: -12.9, maxX: -9.5, minZ: -11.8, maxZ: -10.6, active: () => this.bakeryStage >= 2 }, // sheeter
-      { minX: -8.7, maxX: -6.9, minZ: -13.3, maxZ: -11.9, active: () => this.bakeryStage >= 2 }, // proofer
-      { minX: -5.0, maxX: -2.6, minZ: -13.5, maxZ: -11.7 }, // oven_bread (Stage 1+)
-      { minX: -0.8, maxX: 1.6, minZ: -13.5, maxZ: -11.7, active: () => this.bakeryStage >= 3 }, // oven_cake
-      { minX: 14.7, maxX: 16.9, minZ: -12.9, maxZ: -11.5, active: () => this.bakeryStage >= 3 }, // blast chiller
-      { minX: -14.4, maxX: -12.6, minZ: -6.1, maxZ: -4.9, active: () => this.bakeryStage >= 2 }, // cooling rack 1
-      { minX: -10.4, maxX: -8.6, minZ: -6.1, maxZ: -4.9, active: () => this.bakeryStage >= 2 }, // cooling rack 2
-      { minX: -6.0, maxX: -2.4, minZ: -7.6, maxZ: -6.0, active: () => this.bakeryStage >= 2 }, // prep island 1
-      { minX: 1.4, maxX: 5.0, minZ: -7.6, maxZ: -6.0, active: () => this.bakeryStage >= 2 }, // prep island 2
-      { minX: 6.2, maxX: 8.8, minZ: -9.4, maxZ: -7.8, active: () => this.bakeryStage >= 3 }, // cake_table_1
-      { minX: 10.5, maxX: 13.1, minZ: -9.4, maxZ: -7.8, active: () => this.bakeryStage >= 3 && this.upgrades.extraCakeTable }, // cake_table_2
+      { minX: -15.7, maxX: -13.9, minZ: -11.7, maxZ: -9.9 }, // mixer
+      { minX: -12.9, maxX: -9.5, minZ: -11.8, maxZ: -10.6 }, // sheeter
+      { minX: -8.7, maxX: -6.9, minZ: -13.3, maxZ: -11.9 }, // proofer
+      { minX: -5.0, maxX: -2.6, minZ: -13.5, maxZ: -11.7 }, // oven_bread
+      { minX: -0.8, maxX: 1.6, minZ: -13.5, maxZ: -11.7 }, // oven_cake
+      { minX: 14.7, maxX: 16.9, minZ: -12.9, maxZ: -11.5 }, // blast chiller
+      { minX: -14.4, maxX: -12.6, minZ: -6.1, maxZ: -4.9 }, // cooling rack 1
+      { minX: -10.4, maxX: -8.6, minZ: -6.1, maxZ: -4.9 }, // cooling rack 2
+      { minX: -6.0, maxX: -2.4, minZ: -7.6, maxZ: -6.0 }, // prep island 1
+      { minX: 1.4, maxX: 5.0, minZ: -7.6, maxZ: -6.0 }, // prep island 2
+      { minX: 6.2, maxX: 8.8, minZ: -9.4, maxZ: -7.8 }, // cake_table_1
+      { minX: 10.5, maxX: 13.1, minZ: -9.4, maxZ: -7.8, active: () => this.upgrades.extraCakeTable }, // cake_table_2
     ];
   }
 
@@ -902,9 +962,9 @@ export class BakeryEngine {
   private isCameraWallBlocked(x: number, z: number): boolean {
     if (x < -18.55 || x > 18.55 || z < -14.55) return true;
     // Front facade wall (open across main entrance doorway X: 0.3..2.9)
-    if (z > 8.45 && z < 9.55 && !(x > 0.35 && x < 2.85)) return true;
-    // Solid interior divider wall between kitchen & customers (Stage 2+ only, open at staff door X: 5.5..6.9)
-    if (this.bakeryStage >= 2 && z > -3.05 && z < -1.95 && !(x > 5.55 && x < 6.85)) return true;
+    if (z > 8.45 && z < 9.55 && x < 19.2 && !(x > 0.35 && x < 2.85)) return true;
+    // Solid interior divider wall between kitchen & customers (open at staff door X: 5.5..6.9)
+    if (x < 19.0 && z > -3.05 && z < -1.95 && !(x > 5.55 && x < 6.85)) return true;
     return false;
   }
 
@@ -1071,6 +1131,7 @@ export class BakeryEngine {
         cleaningTableIdx: -1,
         cleaningTimer: 0,
         workAnimTimer: 0,
+        lastVoiceAt: -30,
       });
     }
   }
@@ -1173,10 +1234,12 @@ export class BakeryEngine {
       this.joyX = 0;
       this.joyY = 0;
       this.lookPointerId = null;
+      this.audio.setMusicActive(false);
     } else {
       this.lastTimestamp = performance.now();
       this.perfAccumTime = 0;
       this.perfAccumFrames = 0;
+      this.audio.setMusicActive(this.phase === 'playing');
     }
   };
 
@@ -1314,56 +1377,53 @@ export class BakeryEngine {
     }
   };
 
-  private isStaffRoleUnlocked(roleId: StaffRoleId): boolean {
-    if (roleId === 'baker_bread' || roleId === 'cashier') return this.bakeryStage >= 2;
-    if (roleId === 'baker_cake' || roleId === 'counter') return this.bakeryStage >= 3;
-    return this.bakeryStage >= 4;
+  private isStaffRoleUnlocked(_roleId: StaffRoleId): boolean {
+    return true;
   }
 
   private applyBakeryStageVisuals(): void {
-    const s = this.bakeryStage;
-    this.shell.dividerWallGroup.visible = s >= 2;
-    this.shell.exhaustHoodGroup.visible = s >= 2;
-    this.shell.travelerBayGroup.visible = s >= 4;
-    this.shell.rooftopSignGroup.visible = s >= 5;
-    this.shell.bannersGroup.visible = s >= 5;
-    this.shell.roadsideHoarding.group.visible = s >= 5;
+    this.shell.dividerWallGroup.visible = true;
+    this.shell.exhaustHoodGroup.visible = true;
+    this.shell.travelerBayGroup.visible = true;
+    this.shell.rooftopSignGroup.visible = true;
+    this.shell.bannersGroup.visible = true;
+    this.shell.roadsideHoarding.group.visible = true;
 
-    this.bakeryDetails?.setStage(s);
+    this.bakeryDetails?.setStage(5);
 
-    this.kitchenLight1.intensity = s >= 2 ? 4.6 : 1.6;
-    this.visiLight.visible = s >= 3;
+    this.kitchenLight1.intensity = 4.6;
+    this.visiLight.visible = true;
 
-    this.mixerRig.group.visible = s >= 2;
-    this.sheeterRig.group.visible = s >= 2;
-    this.prooferRig.group.visible = s >= 2;
-    for (const obj of this.stage2Fixtures) obj.visible = s >= 2;
+    this.mixerRig.group.visible = true;
+    this.sheeterRig.group.visible = true;
+    this.prooferRig.group.visible = true;
+    for (const obj of this.stage2Fixtures) obj.visible = true;
 
-    this.ovenCakeRig.group.visible = s >= 3;
-    this.displayRig.group.visible = s >= 3;
-    this.visiRig.group.visible = s >= 3;
-    if (this.blastChillerObj) this.blastChillerObj.visible = s >= 3;
+    this.ovenCakeRig.group.visible = true;
+    this.displayRig.group.visible = true;
+    this.visiRig.group.visible = true;
+    if (this.blastChillerObj) this.blastChillerObj.visible = true;
 
     const ct1 = this.cakeTables[0];
     if (ct1) {
-      ct1.rig.group.visible = s >= 3;
+      ct1.rig.group.visible = true;
       ct1.rig.placeholder.visible = false;
     }
     const ct2 = this.cakeTables[1];
     if (ct2) {
-      ct2.rig.group.visible = s >= 3 && this.upgrades.extraCakeTable;
-      ct2.rig.placeholder.visible = s >= 3 && !this.upgrades.extraCakeTable;
+      ct2.rig.group.visible = this.upgrades.extraCakeTable;
+      ct2.rig.placeholder.visible = !this.upgrades.extraCakeTable;
     }
 
-    this.parcelRig.group.visible = s >= 4;
+    this.parcelRig.group.visible = true;
 
     const tableUnlocks = [
       true,
       true,
-      s >= 4,
-      s >= 4,
-      s >= 4 && this.upgrades.extraDineTables >= 1,
-      s >= 4 && this.upgrades.extraDineTables >= 2,
+      true,
+      true,
+      this.upgrades.extraDineTables >= 1,
+      this.upgrades.extraDineTables >= 2,
     ];
     this.dineTables.forEach((dt, idx) => {
       const unlocked = Boolean(tableUnlocks[idx]);
@@ -1372,42 +1432,41 @@ export class BakeryEngine {
     });
 
     for (const b of this.bakers) {
-      b.rig.group.visible = this.isStaffRoleUnlocked(b.roleId);
+      b.rig.group.visible = true;
     }
 
     if (this.festivalDecor) {
-      if (s >= 5) {
-        this.festivalDecor.root.visible = true;
-        this.festivalDecor.setTheme(this.activeFestivalTheme);
-      } else {
-        this.festivalDecor.root.visible = false;
-        this.shell.roadsideHoarding.setFestivalTexture(null);
-        this.shell.entrySignMat.map = this.shell.localEntryTex;
-        this.shell.entrySignMat.emissiveIntensity = 0.14;
-        this.shell.entrySignMat.needsUpdate = true;
-      }
+      this.festivalDecor.root.visible = true;
+      this.festivalDecor.setTheme(this.activeFestivalTheme);
     }
 
+    this.shell.eastExpansionDoorBarrier.visible = true;
     this.renderer.shadowMap.needsUpdate = true;
   }
 
   private isStationActive(id: StationId): boolean {
-    if (id === 'mixer' || id === 'sheeter' || id === 'proofer' || id === 'pass_hatch') {
-      return this.bakeryStage >= 2;
-    }
-    if (id === 'oven_cake' || id === 'cake_table_1' || id === 'display_counter' || id === 'visi_cooler') {
-      return this.bakeryStage >= 3;
-    }
-    if (id === 'cake_table_2') return this.bakeryStage >= 3 && this.upgrades.extraCakeTable;
-    if (id === 'parcel_counter' || id === 'traveler_window') return this.bakeryStage >= 4;
-    if (id === 'dine_3' || id === 'dine_4') return this.bakeryStage >= 4;
-    if (id === 'dine_5') return this.bakeryStage >= 4 && this.upgrades.extraDineTables >= 1;
-    if (id === 'dine_6') return this.bakeryStage >= 4 && this.upgrades.extraDineTables >= 2;
+    if (id === 'cake_table_2') return this.upgrades.extraCakeTable;
+    if (id === 'dine_5') return this.upgrades.extraDineTables >= 1;
+    if (id === 'dine_6') return this.upgrades.extraDineTables >= 2;
     return true;
   }
 
   private speedMultiplier(): number {
-    return 1 + this.upgrades.ovenLevel * 0.3;
+    const outfitBonus = this.managerAppearance.outfit === 'chef_coat' ? 0.06 : 0;
+    const uniformBonus =
+      this.staffUniform === 'royal_blue' || this.staffUniform === 'festive_gold' ? 0.12 : 0;
+    return 1 + this.upgrades.bakeSpeedLevel * 0.18 + outfitBonus + uniformBonus;
+  }
+
+  private moveSpeedMultiplier(): number {
+    const outfitBonus = this.managerAppearance.outfit === 'casual' ? 0.05 : 0;
+    return 1 + this.upgrades.moveSpeedLevel * 0.1 + outfitBonus;
+  }
+
+  private serveSpeedMultiplier(): number {
+    const uniformBonus =
+      this.staffUniform === 'royal_blue' || this.staffUniform === 'festive_gold' ? 0.12 : 0;
+    return 1 + this.upgrades.serveSpeedLevel * 0.15 + uniformBonus;
   }
 
   private canAffordIngredients(cost: Partial<Ingredients>): string | null {
@@ -1466,14 +1525,6 @@ export class BakeryEngine {
         };
       case 'oven_bread':
         if (this.ovenBreadBusy) return { label: 'Bread Oven', action: 'Baking...', detail: `${Math.ceil(this.ovenBreadTimer)}s left`, canAct: false };
-        if (this.bakeryStage < 2) {
-          return {
-            label: 'Basic Oven',
-            action: 'Bake Buns & Puffs',
-            detail: '2 Flour · 1 Sugar · 1 Butter',
-            canAct: !this.canAffordIngredients(RECIPES.breadDough),
-          };
-        }
         return {
           label: 'Bread Oven',
           action: 'Bake Bread',
@@ -1661,28 +1712,19 @@ export class BakeryEngine {
 
     if (id === 'oven_bread') {
       if (this.ovenBreadBusy) return;
-      if (this.bakeryStage < 2) {
-        const missing = this.canAffordIngredients(RECIPES.breadDough);
-        if (missing) {
-          this.audio.playWarning();
-          this.addPopup(this.ovenBreadRig.group.position, `Need ${missing}!`, 'red');
-          return;
-        }
-        this.consumeIngredients(RECIPES.breadDough);
-      } else {
-        if (this.proofedDoughBatches <= 0) {
-          this.audio.playWarning();
-          this.addPopup(this.ovenBreadRig.group.position, 'Proof/sheet dough first!', 'amber');
-          return;
-        }
-        this.proofedDoughBatches--;
+      if (this.proofedDoughBatches <= 0) {
+        this.audio.playWarning();
+        this.addPopup(this.ovenBreadRig.group.position, 'Proof/sheet dough first!', 'amber');
+        return;
       }
+      this.proofedDoughBatches--;
       this.ovenBreadBusy = true;
-      this.ovenBreadDuration = (this.bakeryStage < 2 ? 3.2 : 4.2) / mult;
+      this.breadBeepPlayed = false;
+      this.ovenBreadDuration = 4.2 / mult;
       this.ovenBreadTimer = this.ovenBreadDuration;
       this.ovenBreadRig.bakedItemLower.visible = true;
       this.ovenBreadRig.bakedItemUpper.visible = true;
-      this.audio.playStartAction();
+      this.audio.playOvenBeep();
       this.addPopup(this.ovenBreadRig.group.position, 'Baking hot batch!', 'amber');
       return;
     }
@@ -1705,9 +1747,11 @@ export class BakeryEngine {
       }
       this.consumeIngredients(RECIPES.cakeSponge);
       this.ovenCakeBusy = true;
+      this.cakeBeepPlayed = false;
       this.ovenCakeDuration = 4.2 / mult;
       this.ovenCakeTimer = this.ovenCakeDuration;
       this.ovenCakeRig.bakedItemLower.visible = true;
+      this.audio.playOvenBeep();
       this.audio.playStartAction();
       this.addPopup(this.ovenCakeRig.group.position, 'Baking sponge...', 'amber');
       return;
@@ -1826,7 +1870,9 @@ export class BakeryEngine {
       }
       this.coldDrinks--;
       const drinkName = pickMenuLabel('drink');
-      const earned = PRICES.coldDrink + (drinkName === 'Cold Coffee' ? 15 : drinkName === 'Rose Milk' ? 5 : drinkName === 'Packaged Water' ? -25 : 0);
+      const baseDrink =
+        drinkName === 'Cold Coffee' ? 44 : drinkName === 'Rose Milk' ? 36 : drinkName === 'Packaged Water' ? 18 : 28;
+      const earned = baseDrink + this.upgrades.serveSpeedLevel * 2;
       this.cash += earned;
       this.revenue.coldDrinks += earned;
       this.playerSalesLog.push({ t: this.elapsedClock, amount: earned });
@@ -1857,12 +1903,12 @@ export class BakeryEngine {
           return;
         }
         this.coldDrinks--;
-        const bonus = this.upgrades.bannerLevel * 8;
+        const bonus = this.upgrades.bannerLevel * 5;
         const earned = waiter.orderValue + bonus;
         this.cash += earned;
         this.revenue.coldDrinks += earned;
         this.servedOrders++;
-        this.reputation = Math.min(5.0, Math.round((this.reputation + 0.05) * 100) / 100);
+        this.reputation = Math.min(5.0, Math.round((this.reputation + 0.04) * 100) / 100);
         this.audio.playCoin();
         this.emitParticle(waiter.pos.x, waiter.pos.y + 1.5, waiter.pos.z, 'sparkle', 7, 0x7ee2ff);
         this.addPopup(waiter.pos, `+₹${earned} Drink`, 'cyan');
@@ -1874,7 +1920,7 @@ export class BakeryEngine {
           return;
         }
         this.displayCakes--;
-        const bonus = this.upgrades.bannerLevel * 12;
+        const bonus = this.upgrades.bannerLevel * 6;
         this.collectSale('traveler', waiter.orderValue + bonus, waiter.pos);
       } else {
         if (this.breadReady <= 0 && this.packedParcels <= 0) {
@@ -1884,13 +1930,13 @@ export class BakeryEngine {
         }
         if (this.breadReady > 0) this.breadReady--;
         else this.packedParcels--;
-        const bonus = this.upgrades.bannerLevel * 12;
+        const bonus = this.upgrades.bannerLevel * 6;
         this.collectSale('traveler', waiter.orderValue + bonus, waiter.pos);
       }
       waiter.servedHappy = true;
       waiter.state = 'leaving';
       waiter.target.set(waiter.pos.x > 0 ? 30 : -30, 0.04, 10.2);
-      waiter.bubble.visible = false;
+      this.showHappyBubble(waiter);
       waiter.patienceBar.sprite.visible = false;
       this.syncVisualStock();
       return;
@@ -1920,9 +1966,10 @@ export class BakeryEngine {
         if (this.packedParcels > 0) this.packedParcels--;
         else this.breadReady--;
         parcelWaiter.state = 'to_cash';
-        parcelWaiter.patience = Math.min(parcelWaiter.maxPatience, parcelWaiter.patience + 8);
+        parcelWaiter.patience = Math.min(parcelWaiter.maxPatience, parcelWaiter.patience + 7);
         parcelWaiter.bubble.material.map = this.getBubbleTex('pay', `₹${parcelWaiter.orderValue}`);
         parcelWaiter.bubble.material.needsUpdate = true;
+        parcelWaiter.bubble.scale.set(1.55, 0.78, 1);
         this.updateCashQueuePositions();
         this.audio.playHatch();
         const itemLabel = pickMenuLabel('savory');
@@ -1967,9 +2014,10 @@ export class BakeryEngine {
       }
       this.displayCakes--;
       cakeWaiter.state = 'to_cash';
-      cakeWaiter.patience = Math.min(cakeWaiter.maxPatience, cakeWaiter.patience + 10);
+      cakeWaiter.patience = Math.min(cakeWaiter.maxPatience, cakeWaiter.patience + 8);
       cakeWaiter.bubble.material.map = this.getBubbleTex('pay', `₹${cakeWaiter.orderValue}`);
       cakeWaiter.bubble.material.needsUpdate = true;
+      cakeWaiter.bubble.scale.set(1.55, 0.78, 1);
       this.updateCashQueuePositions();
       this.audio.playFrost();
       this.addPopup(this.displayRig.group.position, `${pickMenuLabel('cake')} boxed!`, 'cream');
@@ -2018,7 +2066,7 @@ export class BakeryEngine {
     next.servedHappy = true;
     next.state = 'leaving';
     next.target.set(1.6, 0.04, 10.2);
-    next.bubble.visible = false;
+    this.showHappyBubble(next);
     next.patienceBar.sprite.visible = false;
     this.updateCashQueuePositions();
     return true;
@@ -2045,9 +2093,15 @@ export class BakeryEngine {
   private collectSale(stream: keyof RevenueSplit, amount: number, pos: THREE.Vector3): void {
     const promoBonus =
       this.activeEvent?.kind === 'rival_discount' && this.activeEvent.counterPromoActive
-        ? Math.round(amount * 0.15)
+        ? Math.round(amount * 0.14)
         : 0;
-    const finalAmount = amount + promoBonus;
+    const serveTip = this.upgrades.serveSpeedLevel * 4;
+    const wardrobeTip =
+      (this.managerAppearance.outfit === 'festive_kurta' ? 8 : 0) +
+      (this.managerAppearance.glasses ? 5 : 0) +
+      (this.staffUniform === 'golden_apron' ? 10 : this.staffUniform === 'festive_gold' ? 15 : 0);
+
+    const finalAmount = amount + promoBonus + serveTip + wardrobeTip;
     this.cash += finalAmount;
     this.revenue[stream] += finalAmount;
     this.playerSalesLog.push({ t: this.elapsedClock, amount: finalAmount });
@@ -2055,7 +2109,8 @@ export class BakeryEngine {
       this.activeEvent.playerPromoSales = (this.activeEvent.playerPromoSales ?? 0) + finalAmount;
     }
     this.servedOrders++;
-    this.reputation = Math.min(5.0, Math.round((this.reputation + 0.05) * 100) / 100);
+    const repGain = this.staffUniform === 'festive_gold' ? 0.06 : 0.04;
+    this.reputation = Math.min(5.0, Math.round((this.reputation + repGain) * 100) / 100);
     this.audio.playCoin();
     this.emitParticle(pos.x, pos.y + 1.5, pos.z, 'sparkle', 8);
     this.addPopup(pos, promoBonus > 0 ? `+₹${finalAmount} Promo` : `+₹${finalAmount}`, 'green');
@@ -2084,7 +2139,6 @@ export class BakeryEngine {
   }
 
   private spawnTraveler(): void {
-    if (this.bakeryStage < 4) return;
     const existing = this.customers.filter((c) => c.kind === 'traveler' && c.state !== 'leaving');
     if (existing.length >= 2) return;
 
@@ -2111,11 +2165,12 @@ export class BakeryEngine {
       orderItem === 'drink'
         ? PRICES.coldDrink
         : orderItem === 'cake'
-          ? PRICES.travelerCombo + 90
-          : PRICES.travelerBread + (Math.random() < 0.35 ? 25 : 0);
-    const bubbleTex = this.getBubbleTex(orderItem, `₹${orderValue}`);
+          ? PRICES.travelerCombo + 36
+          : PRICES.travelerBread + (Math.random() < 0.35 ? 12 : 0);
+    const speechLine = this.pickCustomerSpeech(orderItem);
+    const bubbleTex = this.getBubbleTex(orderItem, `₹${orderValue}`, speechLine);
     const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, transparent: true, depthTest: false }));
-    bubble.scale.set(1.6, 0.8, 1);
+    bubble.scale.set(2.05, 0.74, 1);
     bubble.position.set(0, 2.35, 0);
     bubble.visible = false;
     bubble.renderOrder = 22;
@@ -2128,7 +2183,7 @@ export class BakeryEngine {
     );
     clickProxy.position.y = 0.95;
     rig.group.add(clickProxy);
-    const maxPatience = 30;
+    const maxPatience = 21;
     const actor: CustomerActor = {
       id: this.nextCustomerId++,
       kind: 'traveler',
@@ -2150,6 +2205,10 @@ export class BakeryEngine {
       patienceBar,
       clickProxy,
       servedHappy: false,
+      speechLine,
+      impatientSpoken: false,
+      greetedNear: false,
+      happyBubbleTimer: 0,
     };
     this.customers.push(actor);
   }
@@ -2160,19 +2219,9 @@ export class BakeryEngine {
 
     const freeTableIdx = this.dineTables.findIndex((t) => t.unlocked && t.status === 'empty');
     const roll = Math.random();
-    let kind: CustomerActor['kind'] | null = null;
-    if (this.bakeryStage < 3) {
-      if (freeTableIdx < 0) return;
-      kind = 'dine_in';
-    } else if (this.bakeryStage < 4) {
-      if (freeTableIdx >= 0 && roll < 0.55) kind = 'dine_in';
-      else kind = 'cake_display';
-    } else {
-      if (freeTableIdx >= 0 && roll < 0.44) kind = 'dine_in';
-      else if (roll < 0.74) kind = 'cake_display';
-      else kind = 'parcel';
-    }
-    if (!kind) return;
+    let kind: CustomerActor['kind'] = 'parcel';
+    if (freeTableIdx >= 0 && roll < 0.44) kind = 'dine_in';
+    else if (roll < 0.74) kind = 'cake_display';
 
     const shirtPalette = [0x4c7c7d, 0xb54b5c, 0x9b6b43, 0x52648f, 0xc7a04a];
     const rig = buildLowPolyPerson(
@@ -2210,9 +2259,10 @@ export class BakeryEngine {
       bKind = 'parcel';
     }
 
-    const bubbleTex = this.getBubbleTex(bKind, `₹${orderValue}`);
+    const speechLine = this.pickCustomerSpeech(bKind);
+    const bubbleTex = this.getBubbleTex(bKind, `₹${orderValue}`, speechLine);
     const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, transparent: true, depthTest: false }));
-    bubble.scale.set(1.55, 0.78, 1);
+    bubble.scale.set(2.05, 0.74, 1);
     bubble.position.set(0, 2.35, 0);
     bubble.visible = false;
     bubble.renderOrder = 22;
@@ -2225,8 +2275,8 @@ export class BakeryEngine {
     );
     clickProxy.position.y = 0.95;
     rig.group.add(clickProxy);
-    const maxPatience = 32;
-    const isCouple = kind === 'dine_in' && tableIndex >= 0 && Math.random() < 0.55;
+    const maxPatience = 23;
+    const isCouple = kind === 'dine_in' && tableIndex >= 0 && Math.random() < 0.52;
     const actor: CustomerActor = {
       id: this.nextCustomerId++,
       kind,
@@ -2237,7 +2287,7 @@ export class BakeryEngine {
       target,
       patience: maxPatience,
       maxPatience,
-      orderValue: isCouple ? orderValue + 55 : orderValue,
+      orderValue: isCouple ? orderValue + 24 : orderValue,
       orderItem,
       eatTimer: 0,
       tableIndex,
@@ -2248,6 +2298,10 @@ export class BakeryEngine {
       patienceBar,
       clickProxy,
       servedHappy: false,
+      speechLine,
+      impatientSpoken: false,
+      greetedNear: false,
+      happyBubbleTimer: 0,
     };
     if (tableIndex >= 0) {
       this.dineTables[tableIndex].customerId = actor.id;
@@ -2299,6 +2353,10 @@ export class BakeryEngine {
         patienceBar: pBar,
         clickProxy: pProxy,
         servedHappy: false,
+        speechLine: '',
+        impatientSpoken: true,
+        greetedNear: true,
+        happyBubbleTimer: 0,
       });
     }
   }
@@ -2333,7 +2391,7 @@ export class BakeryEngine {
 
     this.staffTaskTimer -= dt;
     if (this.staffTaskTimer > 0) return;
-    this.staffTaskTimer = 1.25;
+    this.staffTaskTimer = 1.45 / this.serveSpeedMultiplier();
 
     const mult = this.speedMultiplier();
 
@@ -2435,6 +2493,7 @@ export class BakeryEngine {
       parcelWaiter.patience = Math.min(parcelWaiter.maxPatience, parcelWaiter.patience + 8);
       parcelWaiter.bubble.material.map = this.getBubbleTex('pay', `₹${parcelWaiter.orderValue}`);
       parcelWaiter.bubble.material.needsUpdate = true;
+      parcelWaiter.bubble.scale.set(1.55, 0.78, 1);
       this.updateCashQueuePositions();
       this.syncVisualStock();
       this.triggerStaffWorkAnim('counter', 1.0);
@@ -2444,6 +2503,7 @@ export class BakeryEngine {
       cakeWaiter.patience = Math.min(cakeWaiter.maxPatience, cakeWaiter.patience + 10);
       cakeWaiter.bubble.material.map = this.getBubbleTex('pay', `₹${cakeWaiter.orderValue}`);
       cakeWaiter.bubble.material.needsUpdate = true;
+      cakeWaiter.bubble.scale.set(1.55, 0.78, 1);
       this.updateCashQueuePositions();
       this.syncVisualStock();
       this.triggerStaffWorkAnim('counter', 1.0);
@@ -2455,7 +2515,7 @@ export class BakeryEngine {
     }
     }
 
-    // 5. Traveler Window Attendant (Stage 4+): serve waiting highway travelers if item in stock
+      // 5. Traveler Window Attendant: serve waiting highway travelers if item in stock
     const traveler = this.isStaffRoleUnlocked('traveler')
       ? this.customers.find((c) => c.kind === 'traveler' && c.state === 'waiting')
       : undefined;
@@ -2463,11 +2523,11 @@ export class BakeryEngine {
       let served = false;
       if (traveler.orderItem === 'drink' && this.coldDrinks > 0) {
         this.coldDrinks--;
-        const earned = traveler.orderValue + this.upgrades.bannerLevel * 8;
+        const earned = traveler.orderValue + this.upgrades.bannerLevel * 5;
         this.cash += earned;
         this.revenue.coldDrinks += earned;
         this.servedOrders++;
-        this.reputation = Math.min(5.0, Math.round((this.reputation + 0.05) * 100) / 100);
+        this.reputation = Math.min(5.0, Math.round((this.reputation + 0.04) * 100) / 100);
         this.audio.playCoin();
         this.emitParticle(traveler.pos.x, traveler.pos.y + 1.5, traveler.pos.z, 'sparkle', 6, 0x7ee2ff);
         this.addPopup(traveler.pos, `+₹${earned} Drink`, 'cyan');
@@ -2475,19 +2535,19 @@ export class BakeryEngine {
         served = true;
       } else if (traveler.orderItem === 'cake' && this.displayCakes > 0) {
         this.displayCakes--;
-        this.collectSale('traveler', traveler.orderValue + this.upgrades.bannerLevel * 12, traveler.pos);
+        this.collectSale('traveler', traveler.orderValue + this.upgrades.bannerLevel * 6, traveler.pos);
         served = true;
       } else if (traveler.orderItem === 'bread' && (this.breadReady > 0 || this.packedParcels > 0)) {
         if (this.breadReady > 0) this.breadReady--;
         else this.packedParcels--;
-        this.collectSale('traveler', traveler.orderValue + this.upgrades.bannerLevel * 12, traveler.pos);
+        this.collectSale('traveler', traveler.orderValue + this.upgrades.bannerLevel * 6, traveler.pos);
         served = true;
       }
       if (served) {
         traveler.servedHappy = true;
         traveler.state = 'leaving';
         traveler.target.set(traveler.pos.x > 0 ? 30 : -30, 0.04, 10.2);
-        traveler.bubble.visible = false;
+        this.showHappyBubble(traveler);
         traveler.patienceBar.sprite.visible = false;
         this.syncVisualStock();
         this.triggerStaffWorkAnim('traveler', 1.1);
@@ -2622,9 +2682,7 @@ export class BakeryEngine {
 
   private updateSimulation(dt: number): void {
     this.elapsedClock += dt;
-    if (this.bakeryStage >= 5) {
-      this.festivalDecor?.update(this.elapsedClock);
-    }
+    this.festivalDecor?.update(this.elapsedClock);
 
     if (this.phase === 'title') {
       // Calm welcoming third-person entrance view framing the Golden Bakery storefront & manager
@@ -2634,6 +2692,9 @@ export class BakeryEngine {
     } else {
       this.updateManagerAndCamera(dt);
     }
+
+    // Keep sky dome centered on camera
+    this.skyDome.position.set(this.camera.position.x, 0, this.camera.position.z);
 
     // Always animate NPC staff crew, automatic task loops, cake turntables, dough sheeter, steam & traffic
     this.updateStaffAutoTasks(dt);
@@ -2728,7 +2789,7 @@ export class BakeryEngine {
     this.visiLight.intensity = 3.0 + dusk * 1.8;
     this.shell.mainSignMat.emissiveIntensity = 0.48 + dusk * 0.65;
     this.shell.canopyMat.emissiveIntensity = 0.36 + dusk * 0.55;
-    this.shell.entrySignMat.emissiveIntensity = this.bakeryStage >= 5 ? 0.34 + dusk * 0.55 : 0.14 + dusk * 0.22;
+    this.shell.entrySignMat.emissiveIntensity = 0.34 + dusk * 0.55;
     this.shell.streetConeMat.opacity = dusk * 0.2;
     for (const v of this.vehicles) {
       for (const cone of v.rig.headlightCones) {
@@ -2802,6 +2863,10 @@ export class BakeryEngine {
     if (this.ovenBreadBusy) {
       this.ovenBreadTimer -= dt;
       const pct = 1 - Math.max(0, this.ovenBreadTimer) / this.ovenBreadDuration;
+      if (!this.breadBeepPlayed && pct >= 0.8) {
+        this.breadBeepPlayed = true;
+        this.audio.playOvenBeep();
+      }
       this.ovenBreadRig.glowMat.emissiveIntensity = 1.2 + Math.sin(this.elapsedClock * 8) * 0.25;
       this.ovenBreadProg.sprite.visible = true;
       drawProgressBar(this.ovenBreadProg.ctx, this.ovenBreadProg.texture, pct, '#ff7d26');
@@ -2811,18 +2876,11 @@ export class BakeryEngine {
         this.ovenBreadRig.bakedItemLower.visible = false;
         this.ovenBreadRig.bakedItemUpper.visible = false;
         this.ovenBreadProg.sprite.visible = false;
-        if (this.bakeryStage < 2) {
-          this.breadReady += 4;
-          this.syncVisualStock();
-          this.audio.playOvenDing();
-          this.addPopup(this.ovenBreadRig.group.position, '+4 Fresh Buns!', 'gold');
-        } else {
-          this.shelfBread = Math.min(3, this.shelfBread + 1);
-          this.syncVisualStock();
-          this.audio.playOvenDing();
-          this.emitParticle(0, 1.5, -2.5, 'sparkle', 5);
-          this.addPopup(this.ovenBreadRig.group.position, 'Bread on Shelf!', 'gold');
-        }
+        this.shelfBread = Math.min(3, this.shelfBread + 1);
+        this.syncVisualStock();
+        this.audio.playOvenDing();
+        this.emitParticle(0, 1.5, -2.5, 'sparkle', 5);
+        this.addPopup(this.ovenBreadRig.group.position, 'Bread on Shelf!', 'gold');
       }
     } else {
       this.ovenBreadRig.glowMat.emissiveIntensity = 0.28;
@@ -2831,6 +2889,10 @@ export class BakeryEngine {
     if (this.ovenCakeBusy) {
       this.ovenCakeTimer -= dt;
       const pct = 1 - Math.max(0, this.ovenCakeTimer) / this.ovenCakeDuration;
+      if (!this.cakeBeepPlayed && pct >= 0.8) {
+        this.cakeBeepPlayed = true;
+        this.audio.playOvenBeep();
+      }
       this.ovenCakeRig.glowMat.emissiveIntensity = 1.2 + Math.sin(this.elapsedClock * 8) * 0.25;
       this.ovenCakeProg.sprite.visible = true;
       drawProgressBar(this.ovenCakeProg.ctx, this.ovenCakeProg.texture, pct, '#f59e3d');
@@ -2960,7 +3022,7 @@ export class BakeryEngine {
             rivalPromoSales: 0,
           };
           this.addPopup(this.managerPos, 'Rival 45s Promo!', 'amber');
-        } else if (roll < 0.8 || this.bakeryStage < 4) {
+        } else if (roll < 0.8) {
           const rushLabel =
             this.activeFestivalTheme === 'regular'
               ? 'Highway Traveler Surge'
@@ -2969,7 +3031,7 @@ export class BakeryEngine {
             kind: 'festival_surge',
             label: rushLabel,
             timeLeft: 28,
-            bonus: 220,
+            bonus: 150,
           };
           this.addPopup(this.managerPos, rushLabel, 'cyan');
         } else {
@@ -2986,7 +3048,7 @@ export class BakeryEngine {
       }
     }
 
-    // ── SPECIAL CAKE ORDERS (Stage 3+ only, strictly matched to real active festival date/theme) ──
+    // ── SPECIAL CAKE ORDERS (strictly matched to real active festival date/theme) ──
     if (this.festivalOrder) {
       this.festivalOrder.timeLeft = Math.max(0, this.festivalOrder.timeLeft - dt);
       if (this.festivalOrder.timeLeft <= 0) {
@@ -2994,21 +3056,21 @@ export class BakeryEngine {
         this.festivalOrder = null;
         this.nextFestivalTimer = 38 + Math.random() * 16;
       }
-    } else if (this.bakeryStage >= 3) {
+    } else {
       this.nextFestivalTimer -= dt;
       if (this.nextFestivalTimer <= 0) {
         const occasion =
           this.activeFestivalTheme === 'regular'
             ? 'Big Birthday'
             : FESTIVAL_LABELS[this.activeFestivalTheme];
-        const payout = this.activeFestivalTheme === 'regular' ? 520 : 540;
-        const repBonus = this.activeFestivalTheme === 'regular' ? 0.2 : 0.25;
+        const payout = this.activeFestivalTheme === 'regular' ? 280 : 320;
+        const repBonus = this.activeFestivalTheme === 'regular' ? 0.15 : 0.2;
         this.festivalOrder = {
           id: this.festivalOrderSeq++,
           occasion,
           stage: 'frost',
-          timeLeft: 90,
-          maxTime: 90,
+          timeLeft: 85,
+          maxTime: 85,
           payout,
           repBonus,
         };
@@ -3034,8 +3096,26 @@ export class BakeryEngine {
     const walkinBoost = this.activeEvent?.kind === 'festival_surge' ? 1.35 : this.activeEvent?.counterPromoActive ? 1.32 : 1.0;
     this.walkinSpawnTimer -= dt * walkinBoost;
     if (this.walkinSpawnTimer <= 0) {
-      this.walkinSpawnTimer = this.bakeryStage < 3 ? 3.5 + Math.random() * 1.4 : 5.4 + Math.random() * 2.0;
+      this.walkinSpawnTimer = 5.0 + Math.random() * 1.8;
       this.spawnWalkIn();
+    }
+
+    // ── EXTERIOR-ONLY SOUNDBOX AUDIO (local MP3, fades to 0 inside bakery, no ad text) ──
+    const soundboxGain = this.getSoundboxProximity();
+    this.audio.updateSoundboxProximity(soundboxGain);
+    this.adAnnounceTimer -= dt;
+    if (this.adAnnounceTimer <= 0) {
+      if (soundboxGain > 0.05 && this.voiceAnnouncements && !this.audio.isMuted()) {
+        const playedDur = this.audio.playSoundboxPromo(soundboxGain);
+        if (playedDur > 0) {
+          this.bakeryDetails?.triggerSoundboxPulse(playedDur);
+          this.adAnnounceTimer = playedDur + 16 + Math.random() * 8;
+        } else {
+          this.adAnnounceTimer = 5.0;
+        }
+      } else {
+        this.adAnnounceTimer = 1.5;
+      }
     }
 
     this.updateCustomers(dt);
@@ -3064,7 +3144,7 @@ export class BakeryEngine {
     if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) ix += 1;
     if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) ix -= 1;
 
-    const maxSpeed = 4.6;
+    const maxSpeed = 4.4 * this.moveSpeedMultiplier();
     const deadZone = 0.14;
     const manualMag = Math.hypot(ix, iy);
     if (manualMag > deadZone) {
@@ -3109,7 +3189,7 @@ export class BakeryEngine {
     this.managerVel.x = THREE.MathUtils.damp(this.managerVel.x, _v3.x, velDamp, dt);
     this.managerVel.z = THREE.MathUtils.damp(this.managerVel.z, _v3.z, velDamp, dt);
 
-    // Slide-along-wall collision clamping
+    // Slide-along-wall collision clamping across core bakery
     const nextX = THREE.MathUtils.clamp(this.managerPos.x + this.managerVel.x * dt, -18.2, 18.2);
     if (!this.isCollidingXZ(nextX, this.managerPos.z)) {
       this.managerPos.x = nextX;
@@ -3130,6 +3210,14 @@ export class BakeryEngine {
       this.managerYaw = dampAngle(this.managerYaw, targetYaw, 10.5, dt);
       // Stride frequency proportional to actual speed so feet plant cleanly
       this.managerWalkPhase += dt * (speed * 2.35 + 1.2);
+      const strideIndex = Math.floor(this.managerWalkPhase / Math.PI);
+      if (strideIndex !== this.lastStrideIndex) {
+        this.lastStrideIndex = strideIndex;
+        if (speed > 0.55) {
+          const onTile = this.managerPos.z < -2.5;
+          this.audio.playFootstep(onTile);
+        }
+      }
       const strideAmt = Math.min(1, speed / 3.8);
       const swing = Math.sin(this.managerWalkPhase) * 0.52 * strideAmt;
       this.managerRig.legL.rotation.x = THREE.MathUtils.damp(this.managerRig.legL.rotation.x, swing, 16, dt);
@@ -3212,7 +3300,7 @@ export class BakeryEngine {
     this.camera.position.copy(this.camPosSmoothed);
     this.camera.lookAt(this.camLookSmoothed);
 
-    // Proximity staff badge when standing near any kitchen or front-of-house crew member
+    // Proximity staff badge & tight-radius human check-in clip
     this.nearBaker = null;
     {
       let bestDist = 4.2;
@@ -3224,6 +3312,17 @@ export class BakeryEngine {
         if (d < bestDist) {
           bestDist = d;
           this.nearBaker = b;
+        }
+      }
+      if (
+        this.phase === 'playing' &&
+        this.nearBaker &&
+        bestDist <= STAFF_VOICE_RADIUS &&
+        this.elapsedClock - this.nearBaker.lastVoiceAt >= 20
+      ) {
+        const distFactor = Math.max(0, 1 - bestDist / STAFF_VOICE_RADIUS);
+        if (this.audio.playStaffCheckIn(distFactor)) {
+          this.nearBaker.lastVoiceAt = this.elapsedClock;
         }
       }
     }
@@ -3351,13 +3450,11 @@ export class BakeryEngine {
               c.patienceBar.sprite.visible = false;
             } else {
               c.state = 'waiting';
-              c.bubble.visible = true;
               c.patienceBar.sprite.visible = true;
               c.group.rotation.y = Math.PI;
             }
           } else if (c.state === 'to_cash') {
             c.group.rotation.y = Math.PI;
-            c.bubble.visible = true;
             c.patienceBar.sprite.visible = true;
           } else if (c.state === 'leaving') {
             this.removeCustomer(c);
@@ -3366,17 +3463,43 @@ export class BakeryEngine {
         }
       }
 
-      // Subtle breathing & head turn toward manager when nearby
+      if (c.state === 'leaving' && c.happyBubbleTimer > 0) {
+        c.happyBubbleTimer -= dt;
+        const dLeave = Math.hypot(this.managerPos.x - c.pos.x, this.managerPos.z - c.pos.z);
+        c.bubble.visible =
+          c.happyBubbleTimer > 0 &&
+          this.isSameAcousticZone(this.managerPos.z, c.pos.z) &&
+          dLeave <= CUSTOMER_BUBBLE_RADIUS;
+      }
+
+      // Subtle breathing, head turn & strict proximity bubbles + human voice clips
       c.rig.torso.scale.y = 1 + Math.sin(this.elapsedClock * 2.5 + c.id) * 0.016;
       if (c.state === 'waiting' || c.state === 'to_cash') {
         const dxp = this.managerPos.x - c.group.position.x;
         const dzp = this.managerPos.z - c.group.position.z;
-        if (Math.hypot(dxp, dzp) < 5.0) {
+        const distToMgr = Math.hypot(dxp, dzp);
+        const inZone = this.isSameAcousticZone(this.managerPos.z, c.pos.z);
+        if (inZone && distToMgr < 5.0) {
           const ang = Math.atan2(dxp, dzp) - c.group.rotation.y;
           const clamped = THREE.MathUtils.clamp(Math.atan2(Math.sin(ang), Math.cos(ang)), -0.6, 0.6);
           c.rig.head.rotation.y = THREE.MathUtils.damp(c.rig.head.rotation.y, clamped, 6, dt);
         } else {
           c.rig.head.rotation.y = THREE.MathUtils.damp(c.rig.head.rotation.y, 0, 4, dt);
+        }
+        c.bubble.visible = !c.isPartner && inZone && distToMgr <= CUSTOMER_BUBBLE_RADIUS;
+        if (
+          !c.greetedNear &&
+          !c.isPartner &&
+          c.state === 'waiting' &&
+          inZone &&
+          distToMgr <= CUSTOMER_VOICE_RADIUS &&
+          c.patience / c.maxPatience >= 0.42
+        ) {
+          const slot: CustomerVoiceSlot =
+            c.kind === 'parcel' ? 'parcel' : c.orderItem === 'cake' ? 'cake' : 'snacks';
+          const distFactor = Math.max(0, 1 - distToMgr / CUSTOMER_VOICE_RADIUS);
+          c.greetedNear = true;
+          this.audio.playCustomerVoice(slot, distFactor);
         }
       }
 
@@ -3406,15 +3529,40 @@ export class BakeryEngine {
       }
 
       if ((c.state === 'waiting' || c.state === 'to_cash') && !c.isPartner) {
-        c.patience -= dt;
+        const rushMult =
+          this.activeEvent?.kind === 'festival_surge' || this.activeEvent?.kind === 'rival_discount'
+            ? 1.22
+            : 1.0;
+        const cashierCalm = c.state === 'to_cash' && this.isStaffRoleUnlocked('cashier') ? 0.78 : 1.0;
+        c.patience -= dt * rushMult * cashierCalm;
         const pct = Math.max(0, c.patience / c.maxPatience);
         const col = pct > 0.5 ? '#3aa85e' : pct > 0.25 ? '#e8a838' : '#d63e34';
         drawProgressBar(c.patienceBar.ctx, c.patienceBar.texture, pct, col);
 
+        if (pct < 0.42) {
+          if (!c.bubble.userData.impatient) {
+            c.bubble.userData.impatient = true;
+            const impLine = MALAYALAM_CUSTOMER_LINES.impatient[0];
+            const mat = c.bubble.material as THREE.SpriteMaterial;
+            mat.map = this.getBubbleTex('impatient', `₹${c.orderValue}`, impLine);
+            mat.needsUpdate = true;
+            c.bubble.scale.set(2.05, 0.74, 1);
+          }
+          if (!c.impatientSpoken) {
+            const dist = Math.hypot(this.managerPos.x - c.pos.x, this.managerPos.z - c.pos.z);
+            const inZone = this.isSameAcousticZone(this.managerPos.z, c.pos.z);
+            if (inZone && dist <= CUSTOMER_VOICE_RADIUS) {
+              c.impatientSpoken = true;
+              const distFactor = Math.max(0, 1 - dist / CUSTOMER_VOICE_RADIUS);
+              this.audio.playCustomerVoice('waiting', distFactor);
+            }
+          }
+        }
+
         if (c.patience <= 0) {
-          this.reputation = Math.max(1.0, Math.round((this.reputation - 0.15) * 100) / 100);
+          this.reputation = Math.max(1.0, Math.round((this.reputation - 0.08) * 100) / 100);
           this.audio.playMiss();
-          this.addPopup(c.pos, 'Guest left', 'red');
+          this.addPopup(c.pos, 'Left impatient!', 'red');
           c.bubble.visible = false;
           c.patienceBar.sprite.visible = false;
           c.state = 'leaving';
@@ -3480,7 +3628,6 @@ export class BakeryEngine {
 
   private persist(): void {
     saveProgress({
-      bakeryStage: this.bakeryStage,
       cash: Math.round(this.cash),
       reputation: this.reputation,
       servedOrders: this.servedOrders,
@@ -3488,6 +3635,7 @@ export class BakeryEngine {
       ingredients: { ...this.ingredients },
       coldDrinks: this.coldDrinks,
       muted: this.audio.isMuted(),
+      soundVolume: this.soundVolume,
       autoInteract: this.autoInteract,
       staffAutoWork: this.staffAutoWork,
       graphicsQuality: this.graphicsQuality,
@@ -3495,12 +3643,14 @@ export class BakeryEngine {
       staffUniform: this.staffUniform,
       unlockedStaffUniforms: [...this.unlockedStaffUniforms],
       festivalOverride: this.festivalOverride,
+      voiceAnnouncements: this.voiceAnnouncements,
     });
   }
 
   // ── PUBLIC MOBILE-FIRST UI API ──
   public startGame(): void {
     this.audio.unlock();
+    this.audio.setMusicActive(true);
     this.audio.playStartAction();
     this.phase = 'playing';
     this.managerPos.set(1.6, 0.04, 4.9);
@@ -3522,8 +3672,30 @@ export class BakeryEngine {
   }
 
   public toggleMute(): void {
+    this.audio.unlock();
     const next = !this.audio.isMuted();
     this.audio.setMuted(next);
+    this.persist();
+    this.pushHud(true);
+  }
+
+  public toggleVoiceAnnouncements(): void {
+    this.audio.unlock();
+    this.voiceAnnouncements = !this.voiceAnnouncements;
+    this.audio.setVoiceEnabled(this.voiceAnnouncements);
+    this.audio.playClick();
+    this.persist();
+    this.pushHud(true);
+  }
+
+  public setAudioVolume(volume: number): void {
+    this.audio.unlock();
+    const clamped = THREE.MathUtils.clamp(volume, 0, 1);
+    this.soundVolume = Math.round(clamped * 100) / 100;
+    this.audio.setVolume(this.soundVolume);
+    if (this.soundVolume > 0.02 && this.audio.isMuted()) {
+      this.audio.setMuted(false);
+    }
     this.persist();
     this.pushHud(true);
   }
@@ -3553,9 +3725,7 @@ export class BakeryEngine {
   public setFestivalOverride(override: FestivalOverride): void {
     this.festivalOverride = override;
     this.activeFestivalTheme = resolveFestivalTheme(override);
-    if (this.bakeryStage >= 5) {
-      this.festivalDecor?.setTheme(this.activeFestivalTheme);
-    }
+    this.festivalDecor?.setTheme(this.activeFestivalTheme);
     // Keep any live HUD special order / surge label strictly matched to the 3D scene
     if (this.festivalOrder) {
       this.festivalOrder.occasion =
@@ -3588,15 +3758,12 @@ export class BakeryEngine {
     if (!def) return;
     const isUnlocked = this.unlockedStaffUniforms.includes(id);
     if (!isUnlocked) {
-      const unlockedByRep = this.reputation >= def.minRep;
-      if (!unlockedByRep && this.cash < def.cost) {
+      if (this.cash < def.cost) {
         this.audio.playWarning();
-        this.addPopup(this.managerPos, `Need ₹${def.cost} or ${def.minRep.toFixed(1)}★`, 'amber');
+        this.addPopup(this.managerPos, `Need ₹${def.cost}`, 'amber');
         return;
       }
-      if (!unlockedByRep) {
-        this.cash -= def.cost;
-      }
+      this.cash -= def.cost;
       this.unlockedStaffUniforms.push(id);
       this.audio.playUpgrade();
       this.addPopup(this.managerPos, `Unlocked ${def.label}!`, 'gold');
@@ -3704,54 +3871,42 @@ export class BakeryEngine {
     this.pushHud(true);
   }
 
-  public expandBakeryStage(): void {
-    const next = getNextStageDef(this.bakeryStage);
-    if (!next) return;
-    if (this.cash < next.cost || this.servedOrders < next.minOrders || this.reputation < next.minRep) {
+  public buySpeedUpgrade(kind: SpeedUpgradeKind): void {
+    const level =
+      kind === 'move'
+        ? this.upgrades.moveSpeedLevel
+        : kind === 'bake'
+          ? this.upgrades.bakeSpeedLevel
+          : this.upgrades.serveSpeedLevel;
+    const costs = SPEED_UPGRADE_COSTS[kind];
+    if (level >= costs.length) return;
+    const cost = costs[level];
+    if (this.cash < cost) {
       this.audio.playWarning();
-      if (this.cash < next.cost) {
-        this.addPopup(this.managerPos, `Need ₹${next.cost}`, 'amber');
-      } else if (this.servedOrders < next.minOrders) {
-        this.addPopup(this.managerPos, `Serve ${next.minOrders} orders`, 'amber');
-      } else {
-        this.addPopup(this.managerPos, `Need ${next.minRep.toFixed(1)}★`, 'amber');
-      }
+      this.addPopup(this.managerPos, `Need ₹${cost}`, 'amber');
       return;
     }
-    this.cash -= next.cost;
-    this.bakeryStage = next.stage;
-
-    // Starter stock grant for newly unlocked bakery wings
-    if (this.bakeryStage === 2) {
-      this.ingredients.flour += 6;
-      this.ingredients.sugar += 4;
-      this.ingredients.butter += 3;
-    } else if (this.bakeryStage === 3) {
-      this.displayCakes = Math.max(this.displayCakes, 2);
-      this.coldDrinks = Math.min(COLD_DRINK_RESTOCK.maxStock, this.coldDrinks + 8);
-      this.ingredients.cream += 4;
-      this.ingredients.eggs += 4;
-    } else if (this.bakeryStage === 4) {
-      this.packedParcels = Math.max(this.packedParcels, 2);
-      this.breadReady = Math.max(this.breadReady, 4);
-    }
-
-    this.applyBakeryStageVisuals();
-    this.syncVisualStock();
+    this.cash -= cost;
+    if (kind === 'move') this.upgrades.moveSpeedLevel++;
+    else if (kind === 'bake') this.upgrades.bakeSpeedLevel++;
+    else this.upgrades.serveSpeedLevel++;
     this.audio.playUpgrade();
-    this.emitParticle(this.managerPos.x, 1.8, this.managerPos.z, 'sparkle', 18, 0xffe07a);
-    this.addPopup(this.managerPos, `Stage ${next.stage}: ${next.shortLabel}!`, 'gold');
+    this.emitParticle(this.managerPos.x, 1.7, this.managerPos.z, 'sparkle', 12, 0xffe07a);
+    this.addPopup(
+      this.managerPos,
+      kind === 'move'
+        ? `Walk Speed Lv ${this.upgrades.moveSpeedLevel}`
+        : kind === 'bake'
+          ? `Bake Speed Lv ${this.upgrades.bakeSpeedLevel}`
+          : `Service Speed Lv ${this.upgrades.serveSpeedLevel}`,
+      'gold',
+    );
     this.persist();
     this.pushHud(true);
   }
 
-  public buyUpgrade(kind: 'oven' | 'extraCakeTable' | 'banner' | 'dineTable'): void {
-    if (kind === 'oven' && this.upgrades.ovenLevel < 3) {
-      const cost = UPGRADE_COSTS.oven[this.upgrades.ovenLevel];
-      if (this.cash < cost) return;
-      this.cash -= cost;
-      this.upgrades.ovenLevel++;
-    } else if (kind === 'extraCakeTable' && this.bakeryStage >= 3 && !this.upgrades.extraCakeTable) {
+  public buyUpgrade(kind: 'extraCakeTable' | 'banner' | 'dineTable'): void {
+    if (kind === 'extraCakeTable' && !this.upgrades.extraCakeTable) {
       if (this.cash < UPGRADE_COSTS.extraCakeTable) return;
       this.cash -= UPGRADE_COSTS.extraCakeTable;
       this.upgrades.extraCakeTable = true;
@@ -3761,14 +3916,14 @@ export class BakeryEngine {
         t2.rig.placeholder.visible = false;
         this.renderer.shadowMap.needsUpdate = true;
       }
-    } else if (kind === 'banner' && this.bakeryStage >= 5 && this.upgrades.bannerLevel < 3) {
+    } else if (kind === 'banner' && this.upgrades.bannerLevel < 3) {
       const cost = UPGRADE_COSTS.banner[this.upgrades.bannerLevel];
       if (this.cash < cost) return;
       this.cash -= cost;
       this.upgrades.bannerLevel++;
       this.shell.roadsideHoarding.setLevel(this.upgrades.bannerLevel);
       this.renderer.shadowMap.needsUpdate = true;
-    } else if (kind === 'dineTable' && this.bakeryStage >= 4 && this.upgrades.extraDineTables < 2) {
+    } else if (kind === 'dineTable' && this.upgrades.extraDineTables < 2) {
       const cost = UPGRADE_COSTS.dineTable[this.upgrades.extraDineTables];
       if (this.cash < cost) return;
       this.cash -= cost;
@@ -3840,10 +3995,11 @@ export class BakeryEngine {
 
     this.onHudUpdate({
       phase: this.phase,
-      bakeryStage: this.bakeryStage,
       cash: Math.round(this.cash),
       reputation: this.reputation,
       muted: this.audio.isMuted(),
+      soundVolume: this.soundVolume,
+      voiceAnnouncements: this.voiceAnnouncements,
       autoInteract: this.autoInteract,
       staffAutoWork: this.staffAutoWork,
       graphicsQuality: this.graphicsQuality,
@@ -3991,6 +4147,7 @@ export class BakeryEngine {
     this.festivalDecor?.dispose();
     this.festivalDecor = null;
     this.bakeryDetails = null;
+    this.audio.dispose();
     clearExpansionCaches();
     if (this.pmremRT) {
       this.pmremRT.dispose();

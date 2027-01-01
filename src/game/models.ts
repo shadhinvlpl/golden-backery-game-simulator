@@ -1914,20 +1914,21 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
   bulbMat: THREE.MeshBasicMaterial;
   streetConeMat: THREE.MeshBasicMaterial;
   swayBanners: THREE.Object3D[];
+  eastExpansionDoorBarrier: THREE.Group;
 } {
   const group = new THREE.Group();
 
-  // LAYER 0 (y = 0.00): Base continuous lawn terrain extending to horizon hills
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), mats.grass);
+  // LAYER 0 (y = 0.00): Expansive continuous lawn terrain supporting infinite eastward plots
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), mats.grass);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = 0.0;
+  ground.position.set(220, 0.0, 0);
   ground.receiveShadow = true;
   group.add(ground);
 
-  // LAYER 1 (y = 0.02): Paved two-lane highway strip (Z = 12.6 to 21.6) & non-overlapping sidewalks
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(220, 9.0), mats.roadAsphalt);
+  // LAYER 1 (y = 0.02): Paved two-lane highway strip extending eastward cleanly alongside infinite plots
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(1200, 9.0), mats.roadAsphalt);
   road.rotation.x = -Math.PI / 2;
-  road.position.set(0, 0.02, 17.1);
+  road.position.set(420, 0.02, 17.1);
   road.receiveShadow = true;
   group.add(road);
 
@@ -1938,15 +1939,15 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
   const sidewalkMid = new THREE.Mesh(new THREE.BoxGeometry(22.0, 0.028, 3.6), mats.sidewalk);
   sidewalkMid.position.set(-11.0, 0.014, 10.8);
   sidewalkMid.receiveShadow = true;
-  const sidewalkRight = new THREE.Mesh(new THREE.BoxGeometry(43.0, 0.028, 3.6), mats.sidewalk);
-  sidewalkRight.position.set(24.7, 0.014, 10.8);
+  const sidewalkRight = new THREE.Mesh(new THREE.BoxGeometry(820.0, 0.028, 3.6), mats.sidewalk);
+  sidewalkRight.position.set(413.2, 0.014, 10.8);
   sidewalkRight.receiveShadow = true;
   // Slightly raised entry apron ramp (X: 0..3.2, top = 0.032)
   const entryRamp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.032, 3.6), mats.sidewalk);
   entryRamp.position.set(1.6, 0.016, 10.8);
   entryRamp.receiveShadow = true;
-  const sidewalkFar = new THREE.Mesh(new THREE.BoxGeometry(96, 0.028, 2.8), mats.sidewalk);
-  sidewalkFar.position.set(0, 0.014, 23.0);
+  const sidewalkFar = new THREE.Mesh(new THREE.BoxGeometry(920, 0.028, 2.8), mats.sidewalk);
+  sidewalkFar.position.set(380, 0.014, 23.0);
   sidewalkFar.receiveShadow = true;
   group.add(sidewalkLeft, sidewalkMid, sidewalkRight, entryRamp, sidewalkFar);
 
@@ -2053,9 +2054,36 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
   leftWallFront.position.set(-19.0, 1.1, 3.25);
   const rightWallBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 12.6), mats.creamPlaster);
   rightWallBack.position.set(19.0, 2.3, -8.75);
-  const rightWallFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.0, 11.6), mats.creamPlaster);
-  rightWallFront.position.set(19.0, 1.0, 3.25);
-  group.add(leftWallBack, leftWallFront, rightWallBack, rightWallFront);
+  // Split front East wall so Z = 1.55..4.95 forms a clean open expansion archway when Plot #6+ unlocks
+  const rightWallFrontA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.0, 4.1), mats.creamPlaster);
+  rightWallFrontA.position.set(19.0, 1.0, -0.5);
+  const rightWallFrontB = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.0, 4.1), mats.creamPlaster);
+  rightWallFrontB.position.set(19.0, 1.0, 7.0);
+  const eastArchPostA = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.2, 0.24), mats.darkWood);
+  eastArchPostA.position.set(19.0, 1.1, 1.55);
+  const eastArchPostB = eastArchPostA.clone();
+  eastArchPostB.position.z = 4.95;
+  const eastArchTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.26, 3.64), mats.darkWood);
+  eastArchTop.position.set(19.0, 2.28, 3.25);
+
+  const eastExpansionDoorBarrier = new THREE.Group();
+  const eastBarrierWall = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.95, 3.4), mats.creamPlaster);
+  eastBarrierWall.position.set(19.0, 0.98, 3.25);
+  const eastBarrierWainscot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 3.3), mats.oiledWood);
+  eastBarrierWainscot.position.set(19.0, 0.36, 3.25);
+  eastExpansionDoorBarrier.add(eastBarrierWall, eastBarrierWainscot);
+
+  group.add(
+    leftWallBack,
+    leftWallFront,
+    rightWallBack,
+    rightWallFrontA,
+    rightWallFrontB,
+    eastArchPostA,
+    eastArchPostB,
+    eastArchTop,
+    eastExpansionDoorBarrier,
+  );
 
   // Tall SOLID INTERIOR DIVIDING WALL (Z = -2.5) — customers outside/front CANNOT see into kitchen!
   // Includes pass-through hatch (X: -1.8..+1.8) and swinging staff-only doorway (X: +5.4..+7.0)
@@ -2630,5 +2658,6 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     bulbMat,
     streetConeMat,
     swayBanners,
+    eastExpansionDoorBarrier,
   };
 }

@@ -21,15 +21,17 @@ import {
   HudSnapshot,
   IngredientKey,
   ManagerAppearance,
+  SpeedUpgradeKind,
   StaffUniformId,
 } from './types/game';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
-  bakeryStage: 1,
-  cash: 280,
-  reputation: 3.0,
+  cash: 350,
+  reputation: 4.2,
   muted: false,
+  soundVolume: 0.75,
+  voiceAnnouncements: true,
   autoInteract: false,
   staffAutoWork: true,
   graphicsQuality: 'medium',
@@ -39,17 +41,17 @@ const INITIAL_HUD: HudSnapshot = {
   festivalOverride: 'auto',
   activeFestivalTheme: detectFestivalTheme(),
   ingredients: { ...DEFAULT_INGREDIENTS },
-  coldDrinks: 0,
+  coldDrinks: 8,
   upgrades: { ...DEFAULT_UPGRADES },
   stock: {
     rawDough: 0,
     proofedDough: 0,
     shelfBread: 0,
     shelfCakes: 0,
-    breadReady: 3,
-    packedParcels: 0,
-    displayCakes: 0,
-    coldDrinks: 0,
+    breadReady: 4,
+    packedParcels: 1,
+    displayCakes: 2,
+    coldDrinks: 8,
   },
   servedOrders: 0,
   competition: { ...DEFAULT_COMPETITION },
@@ -84,18 +86,21 @@ export default function App() {
   const handleJoystick = (x: number, y: number) => engineRef.current?.setJoystickInput(x, y);
   const handleInteract = () => engineRef.current?.interactNow();
   const handleToggleMute = () => engineRef.current?.toggleMute();
+  const handleToggleVoiceAnnouncements = () => engineRef.current?.toggleVoiceAnnouncements();
+  const handleVolumeChange = (volume: number) => engineRef.current?.setAudioVolume(volume);
   const handleToggleStaffAutoWork = () => engineRef.current?.toggleStaffAutoWork();
   const handleQualityChange = (q: GraphicsQuality) => engineRef.current?.setGraphicsQuality(q);
   const handleBuyIngredient = (key: IngredientKey) => engineRef.current?.buyIngredient(key);
   const handleBuyColdDrinks = () => engineRef.current?.buyColdDrinks();
-  const handleBuyUpgrade = (kind: 'oven' | 'extraCakeTable' | 'banner' | 'dineTable') =>
+  const handleBuyUpgrade = (kind: 'extraCakeTable' | 'banner' | 'dineTable') =>
     engineRef.current?.buyUpgrade(kind);
+  const handleBuySpeedUpgrade = (kind: SpeedUpgradeKind) =>
+    engineRef.current?.buySpeedUpgrade(kind);
   const handleAppearanceChange = (next: ManagerAppearance) =>
     engineRef.current?.setManagerAppearance(next);
   const handleSelectStaffUniform = (id: StaffUniformId) =>
     engineRef.current?.selectStaffUniform(id);
   const handleCounterPromo = () => engineRef.current?.launchCounterPromo();
-  const handleExpandStage = () => engineRef.current?.expandBakeryStage();
   const handleFestivalOverrideChange = (override: FestivalOverride) =>
     engineRef.current?.setFestivalOverride(override);
 
@@ -132,18 +137,16 @@ export default function App() {
             onToggleRestock={toggleRestock}
             onOpenWardrobe={openWardrobe}
             onCounterPromo={handleCounterPromo}
-            onExpandStage={handleExpandStage}
           />
           <RestockDrawer
             open={restockOpen}
-            bakeryStage={hud.bakeryStage}
             cash={hud.cash}
-            reputation={hud.reputation}
-            servedOrders={hud.servedOrders}
             ingredients={hud.ingredients}
             coldDrinks={hud.coldDrinks}
             upgrades={hud.upgrades}
             muted={hud.muted}
+            soundVolume={hud.soundVolume}
+            voiceAnnouncements={hud.voiceAnnouncements}
             staffAutoWork={hud.staffAutoWork}
             graphicsQuality={hud.graphicsQuality}
             festivalOverride={hud.festivalOverride}
@@ -151,8 +154,10 @@ export default function App() {
             onBuy={handleBuyIngredient}
             onBuyColdDrinks={handleBuyColdDrinks}
             onBuyUpgrade={handleBuyUpgrade}
-            onExpandStage={handleExpandStage}
+            onBuySpeedUpgrade={handleBuySpeedUpgrade}
             onToggleMute={handleToggleMute}
+            onToggleVoiceAnnouncements={handleToggleVoiceAnnouncements}
+            onVolumeChange={handleVolumeChange}
             onToggleStaffAutoWork={handleToggleStaffAutoWork}
             onQualityChange={handleQualityChange}
             onFestivalOverrideChange={handleFestivalOverrideChange}
@@ -162,7 +167,6 @@ export default function App() {
             open={wardrobeOpen}
             appearance={hud.managerAppearance}
             cash={hud.cash}
-            reputation={hud.reputation}
             staffUniform={hud.staffUniform}
             unlockedStaffUniforms={hud.unlockedStaffUniforms}
             festivalOverride={hud.festivalOverride}

@@ -22,21 +22,21 @@ export interface IngredientDef {
 }
 
 export const INGREDIENT_CATALOG: IngredientDef[] = [
-  { key: 'flour', label: 'Flour', unit: 'kg', packQty: 6, packCost: 110, color: '#e8d8bd' },
-  { key: 'sugar', label: 'Sugar', unit: 'kg', packQty: 6, packCost: 100, color: '#f3efe9' },
-  { key: 'butter', label: 'Butter', unit: 'blk', packQty: 5, packCost: 140, color: '#f2cb57' },
-  { key: 'eggs', label: 'Eggs', unit: 'tray', packQty: 6, packCost: 90, color: '#dfb48a' },
-  { key: 'cream', label: 'Cream', unit: 'btl', packQty: 5, packCost: 130, color: '#fff3dc' },
+  { key: 'flour', label: 'Flour', unit: 'kg', packQty: 6, packCost: 60, color: '#e8d8bd' },
+  { key: 'sugar', label: 'Sugar', unit: 'kg', packQty: 6, packCost: 55, color: '#f3efe9' },
+  { key: 'butter', label: 'Butter', unit: 'blk', packQty: 5, packCost: 75, color: '#f2cb57' },
+  { key: 'eggs', label: 'Eggs', unit: 'tray', packQty: 6, packCost: 50, color: '#dfb48a' },
+  { key: 'cream', label: 'Cream', unit: 'btl', packQty: 5, packCost: 70, color: '#fff3dc' },
 ];
 
 export const COLD_DRINK_RESTOCK = {
   packQty: 12,
-  packCost: 180,
+  packCost: 90,
   maxStock: 24,
-  sellPrice: 45,
+  sellPrice: 40,
 } as const;
 
-// ── EXPANDED BAKERY MENU CATALOG ──
+// ── BAKERY MENU CATALOG ──
 export type MenuCategory = 'savory' | 'cake' | 'drink';
 
 export interface BakeryMenuItem {
@@ -51,20 +51,38 @@ export interface BakeryMenuItem {
 export const BAKERY_MENU: BakeryMenuItem[] = [
   // Bread & Savories
   { id: 'samosa_puff', label: 'Samosa Puff', shortLabel: 'Puff', category: 'savory', price: 65, color: '#d48d3a' },
+  { id: 'masala_bun', label: 'Masala Bun', shortLabel: 'Masala', category: 'savory', price: 80, color: '#b86824' },
   { id: 'garlic_bread', label: 'Garlic Bread', shortLabel: 'Garlic', category: 'savory', price: 95, color: '#c48332' },
   { id: 'donut', label: 'Glazed Donut', shortLabel: 'Donut', category: 'savory', price: 75, color: '#f29cb0' },
-  { id: 'masala_bun', label: 'Masala Bun', shortLabel: 'Masala', category: 'savory', price: 80, color: '#b86824' },
   // Cakes & Pastries
-  { id: 'choc_truffle', label: 'Chocolate Truffle', shortLabel: 'Truffle', category: 'cake', price: 280, color: '#4f2c1d' },
-  { id: 'red_velvet', label: 'Red Velvet', shortLabel: 'Velvet', category: 'cake', price: 295, color: '#9e2632' },
-  { id: 'fruit_tart', label: 'Fruit Tart', shortLabel: 'Tart', category: 'cake', price: 185, color: '#e6b14e' },
-  { id: 'lace_boxed_cake', label: 'Lace Cake Box', shortLabel: 'Lace Box', category: 'cake', price: 320, color: '#f8ece0' },
+  { id: 'fruit_tart', label: 'Fruit Tart', shortLabel: 'Tart', category: 'cake', price: 165, color: '#e6b14e' },
+  { id: 'choc_truffle', label: 'Chocolate Truffle', shortLabel: 'Truffle', category: 'cake', price: 220, color: '#4f2c1d' },
+  { id: 'red_velvet', label: 'Red Velvet', shortLabel: 'Velvet', category: 'cake', price: 240, color: '#9e2632' },
+  { id: 'lace_boxed_cake', label: 'Lace Cake Box', shortLabel: 'Lace Box', category: 'cake', price: 280, color: '#f8ece0' },
   // Drinks
-  { id: 'cold_coffee', label: 'Cold Coffee', shortLabel: 'Coffee', category: 'drink', price: 65, color: '#6b4226' },
-  { id: 'rose_milk', label: 'Rose Milk', shortLabel: 'Rose Milk', category: 'drink', price: 55, color: '#e888a4' },
-  { id: 'soda', label: 'Sparkling Soda', shortLabel: 'Soda', category: 'drink', price: 45, color: '#4bc6e8' },
-  { id: 'water', label: 'Packaged Water', shortLabel: 'Water', category: 'drink', price: 25, color: '#a8e4fa' },
+  { id: 'water', label: 'Packaged Water', shortLabel: 'Water', category: 'drink', price: 20, color: '#a8e4fa' },
+  { id: 'soda', label: 'Sparkling Soda', shortLabel: 'Soda', category: 'drink', price: 35, color: '#4bc6e8' },
+  { id: 'rose_milk', label: 'Rose Milk', shortLabel: 'Rose Milk', category: 'drink', price: 45, color: '#e888a4' },
+  { id: 'cold_coffee', label: 'Cold Coffee', shortLabel: 'Coffee', category: 'drink', price: 55, color: '#6b4226' },
 ];
+
+export type StaffRoleId =
+  | 'baker_bread'
+  | 'baker_cake'
+  | 'baker_hatch'
+  | 'counter'
+  | 'cashier'
+  | 'traveler'
+  | 'busser';
+
+// ── SPEED UPGRADES ──
+export type SpeedUpgradeKind = 'move' | 'bake' | 'serve';
+
+export const SPEED_UPGRADE_COSTS: Record<SpeedUpgradeKind, readonly number[]> = {
+  move: [250, 500, 900],
+  bake: [300, 600, 1100],
+  serve: [280, 550, 1000],
+};
 
 // ── MANAGER WARDROBE / CUSTOMIZATION ──
 export type ManagerOutfit = 'suit' | 'chef_coat' | 'casual' | 'festive_kurta';
@@ -95,8 +113,8 @@ export const DEFAULT_MANAGER_APPEARANCE: ManagerAppearance = {
 
 export const OUTFIT_PRESETS: Array<{ id: ManagerOutfit; label: string; desc: string }> = [
   { id: 'suit', label: 'Manager Suit', desc: 'Espresso vest & brass tie' },
-  { id: 'chef_coat', label: 'Chef Coat', desc: 'Double-breasted white coat' },
   { id: 'casual', label: 'Casual Shirt', desc: 'Rolled-sleeve chambray shirt' },
+  { id: 'chef_coat', label: 'Chef Coat', desc: 'Double-breasted white coat' },
   { id: 'festive_kurta', label: 'Festive Kurta', desc: 'Saffron kurta & gold trim' },
 ];
 
@@ -118,7 +136,7 @@ export const SKIN_SWATCHES = ['#f0c9a5', '#dfa97e', '#c99063', '#ad7246', '#8a55
 export const HAIR_SWATCHES = ['#241914', '#4d3221', '#7d4f28', '#1b1d24', '#6b645c'];
 export const SHOE_SWATCHES = ['#452616', '#1e2026', '#7a3f28', '#3c4a5c'];
 
-// ── STAFF UNIFORM UNLOCKS (SHARED MATERIAL SWAP) ──
+// ── STAFF UNIFORM UNLOCKS ──
 export type StaffUniformId = 'classic_white' | 'golden_apron' | 'royal_blue' | 'festive_gold';
 
 export interface StaffUniformPalette {
@@ -133,8 +151,8 @@ export interface StaffUniformDef {
   id: StaffUniformId;
   label: string;
   desc: string;
-  cost: number; // ₹ cost to unlock early (0 = free default)
-  minRep: number; // alternative reputation unlock threshold
+  cost: number;
+  perk: string;
   palette: StaffUniformPalette;
 }
 
@@ -144,7 +162,7 @@ export const STAFF_UNIFORMS: StaffUniformDef[] = [
     label: 'Classic White',
     desc: 'Crisp traditional baker whites',
     cost: 0,
-    minRep: 1.0,
+    perk: 'Standard crew uniform',
     palette: {
       coat: '#f7f5f0',
       apron: '#e5e0d5',
@@ -158,7 +176,7 @@ export const STAFF_UNIFORMS: StaffUniformDef[] = [
     label: 'Golden Apron',
     desc: 'Signature Golden Bakery warmth',
     cost: 450,
-    minRep: 4.3,
+    perk: '+₹10 guest tip per sale',
     palette: {
       coat: '#fff8ec',
       apron: '#d48d28',
@@ -171,8 +189,8 @@ export const STAFF_UNIFORMS: StaffUniformDef[] = [
     id: 'royal_blue',
     label: 'Royal Blue',
     desc: 'Sharp navy & gold café trim',
-    cost: 850,
-    minRep: 4.6,
+    cost: 900,
+    perk: '+12% crew work speed',
     palette: {
       coat: '#ebf2fa',
       apron: '#1c4f82',
@@ -185,8 +203,8 @@ export const STAFF_UNIFORMS: StaffUniformDef[] = [
     id: 'festive_gold',
     label: 'Festive Gold',
     desc: 'Celebration cream, gold & crimson',
-    cost: 1350,
-    minRep: 4.8,
+    cost: 1600,
+    perk: '+₹15 tip & +12% crew speed',
     palette: {
       coat: '#fff3d4',
       apron: '#b87214',
@@ -233,8 +251,8 @@ export const FESTIVAL_OVERRIDE_OPTIONS: Array<{ id: FestivalOverride; label: str
 ];
 
 export function detectFestivalTheme(date: Date = new Date()): FestivalThemeId {
-  const m = date.getMonth() + 1; // 1..12
-  const d = date.getDate(); // 1..31
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
   if ((m === 12 && d >= 28) || (m === 1 && d <= 5)) return 'new_year';
   if (m === 12 && d >= 10 && d <= 27) return 'christmas';
   if (m === 4 && d >= 10 && d <= 18) return 'vishu';
@@ -248,83 +266,14 @@ export function resolveFestivalTheme(override: FestivalOverride, date: Date = ne
   return override === 'auto' ? detectFestivalTheme(date) : override;
 }
 
-// ── STAGED BAKERY EVOLUTION (STAGE 1 -> STAGE 5) ──
-export type BakeryStage = 1 | 2 | 3 | 4 | 5;
-
-export interface StageDef {
-  stage: BakeryStage;
-  name: string;
-  shortLabel: string;
-  unlockSummary: string;
-  cost: number; // ₹ cost to expand INTO this stage
-  minOrders: number; // served orders milestone
-  minRep: number; // reputation milestone
-}
-
-export const STAGE_DEFS: StageDef[] = [
-  {
-    stage: 1,
-    name: 'Local Bakery',
-    shortLabel: 'Local Shop',
-    unlockSummary: '1 basic oven, 2 tables & plain signboard',
-    cost: 0,
-    minOrders: 0,
-    minRep: 1.0,
-  },
-  {
-    stage: 2,
-    name: 'Closed Kitchen & Crew',
-    shortLabel: 'Closed Kitchen',
-    unlockSummary: 'Dividing wall, mixer, proofer, bread master & cashier',
-    cost: 350,
-    minOrders: 4,
-    minRep: 3.1,
-  },
-  {
-    stage: 3,
-    name: 'Cake & Drinks Wing',
-    shortLabel: 'Cake & Fridge',
-    unlockSummary: 'Glass cake display, cold-drinks fridge, cake oven & pastry crew',
-    cost: 650,
-    minOrders: 10,
-    minRep: 3.5,
-  },
-  {
-    stage: 4,
-    name: 'Traveler & Dining Hall',
-    shortLabel: 'Traveler Bay',
-    unlockSummary: 'Parcel counter, traveler window, extra tables & full 7-staff crew',
-    cost: 1050,
-    minOrders: 18,
-    minRep: 3.9,
-  },
-  {
-    stage: 5,
-    name: 'Golden Bakery Empire',
-    shortLabel: 'Golden Empire',
-    unlockSummary: 'Illuminated rooftop flex, highway hoarding & festival lights',
-    cost: 1650,
-    minOrders: 28,
-    minRep: 4.3,
-  },
-];
-
-export function getNextStageDef(currentStage: BakeryStage): StageDef | null {
-  return STAGE_DEFS.find((s) => s.stage === currentStage + 1) ?? null;
-}
-
-export function getStageDef(stage: BakeryStage): StageDef {
-  return STAGE_DEFS.find((s) => s.stage === stage) ?? STAGE_DEFS[0];
-}
-
-
-
 // ── UPGRADES & ECONOMY ──
 export interface Upgrades {
-  ovenLevel: number; // 0..3 -> faster baking/mixing/proofing
-  extraCakeTable: boolean; // unlocks 2nd cake prep workbench
-  bannerLevel: number; // 0..3 -> bigger roadside flex hoarding, more travelers
-  extraDineTables: number; // 0..2 -> adds 5th & 6th dine-in tables
+  moveSpeedLevel: number; // 0..3
+  bakeSpeedLevel: number; // 0..3
+  serveSpeedLevel: number; // 0..3
+  extraCakeTable: boolean;
+  bannerLevel: number; // 0..3
+  extraDineTables: number; // 0..2
 }
 
 export interface RevenueSplit {
@@ -336,7 +285,6 @@ export interface RevenueSplit {
 }
 
 export interface SavedProgress {
-  bakeryStage: BakeryStage;
   cash: number;
   reputation: number;
   servedOrders: number;
@@ -344,6 +292,8 @@ export interface SavedProgress {
   ingredients: Ingredients;
   coldDrinks: number;
   muted: boolean;
+  soundVolume: number;
+  voiceAnnouncements: boolean;
   autoInteract: boolean;
   staffAutoWork: boolean;
   graphicsQuality: GraphicsQuality;
@@ -377,7 +327,7 @@ export type StationId =
 export interface FloatingPopup {
   id: number;
   text: string;
-  x: number; // screen px
+  x: number;
   y: number;
   tone: 'gold' | 'green' | 'amber' | 'red' | 'cream' | 'cyan';
 }
@@ -426,7 +376,7 @@ export interface FestivalOrderHud {
 
 export interface CompetitionHud {
   rivalName: string;
-  playerShare: number; // 0..100 rolling share
+  playerShare: number;
   playerRevenue60s: number;
   rivalRevenue60s: number;
   leadStatus: 'winning' | 'close' | 'trailing';
@@ -435,10 +385,11 @@ export interface CompetitionHud {
 
 export interface HudSnapshot {
   phase: GamePhase;
-  bakeryStage: BakeryStage;
   cash: number;
   reputation: number;
   muted: boolean;
+  soundVolume: number;
+  voiceAnnouncements: boolean;
   autoInteract: boolean;
   staffAutoWork: boolean;
   graphicsQuality: GraphicsQuality;
@@ -468,16 +419,26 @@ export interface HudSnapshot {
   bakerBadge: BakerBadge | null;
 }
 
+export const MALAYALAM_CUSTOMER_LINES = {
+  cake: ['ചേട്ടാ, ഒരു കേക്ക്...', 'ഫ്രഷ് കേക്ക് ഉണ്ടോ?'],
+  parcel: ['ചേട്ടാ, ഒരു പാർസൽ വേഗം...'],
+  snacks: ['ചൂട് ചായയും പഫ്സും...'],
+  impatient: ['കുറച്ച് വേഗം ആകുമോ?'],
+  happy: ['സൂപ്പർ ആയിട്ടുണ്ട്, താങ്ക്സ്!'],
+} as const;
+
 export const DEFAULT_INGREDIENTS: Ingredients = {
   flour: 8,
   sugar: 6,
-  butter: 4,
+  butter: 5,
   eggs: 4,
-  cream: 3,
+  cream: 4,
 };
 
 export const DEFAULT_UPGRADES: Upgrades = {
-  ovenLevel: 0,
+  moveSpeedLevel: 0,
+  bakeSpeedLevel: 0,
+  serveSpeedLevel: 0,
   extraCakeTable: false,
   bannerLevel: 0,
   extraDineTables: 0,
@@ -485,7 +446,7 @@ export const DEFAULT_UPGRADES: Upgrades = {
 
 export const DEFAULT_COMPETITION: CompetitionHud = {
   rivalName: 'Royal Oven',
-  playerShare: 46,
+  playerShare: 52,
   playerRevenue60s: 0,
   rivalRevenue60s: 0,
   leadStatus: 'close',
@@ -493,14 +454,15 @@ export const DEFAULT_COMPETITION: CompetitionHud = {
 };
 
 export const DEFAULT_SAVED_PROGRESS: SavedProgress = {
-  bakeryStage: 1,
-  cash: 280,
-  reputation: 3.0,
+  cash: 350,
+  reputation: 4.2,
   servedOrders: 0,
   upgrades: { ...DEFAULT_UPGRADES },
   ingredients: { ...DEFAULT_INGREDIENTS },
-  coldDrinks: 0,
+  coldDrinks: 8,
   muted: false,
+  soundVolume: 0.75,
+  voiceAnnouncements: true,
   autoInteract: false,
   staffAutoWork: true,
   graphicsQuality: 'medium',
@@ -511,10 +473,9 @@ export const DEFAULT_SAVED_PROGRESS: SavedProgress = {
 };
 
 export const UPGRADE_COSTS = {
-  oven: [450, 850, 1400],
-  extraCakeTable: 600,
-  banner: [500, 950, 1500],
-  dineTable: [400, 750],
+  extraCakeTable: 450,
+  banner: [350, 700, 1200],
+  dineTable: [300, 650],
 } as const;
 
 export const RECIPES = {
@@ -525,12 +486,12 @@ export const RECIPES = {
 };
 
 export const PRICES = {
-  travelerBread: 80,
-  travelerCombo: 145,
-  parcelBag: 115,
-  parcelBox: 320,
-  cakeDisplay: 280,
-  dineInBread: 140,
-  dineInCake: 235,
-  coldDrink: 50,
+  travelerBread: 65,
+  travelerCombo: 120,
+  parcelBag: 95,
+  parcelBox: 240,
+  cakeDisplay: 220,
+  dineInBread: 85,
+  dineInCake: 165,
+  coldDrink: 40,
 };

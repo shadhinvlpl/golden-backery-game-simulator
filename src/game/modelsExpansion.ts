@@ -1227,12 +1227,12 @@ export function buildHorizonHills(): THREE.Group {
   const hillMat1 = new THREE.MeshStandardMaterial({ color: 0x89a870, roughness: 0.96 });
   const hillMat2 = new THREE.MeshStandardMaterial({ color: 0x73945f, roughness: 0.96 });
   const configs: Array<[number, number, number, number, number]> = [
-    [-64, -56, 26, 15, 0],
-    [-28, -68, 34, 21, 1],
-    [16, -72, 38, 19, 0],
-    [62, -56, 30, 16, 1],
-    [-82, -16, 24, 14, 1],
-    [82, -12, 26, 15, 0],
+    [-74, -58, 28, 16, 0],
+    [-32, -74, 34, 21, 1],
+    [18, -82, 38, 19, 0],
+    [76, -86, 34, 18, 1],
+    [-98, -16, 26, 15, 1],
+    [140, -92, 36, 18, 0],
   ];
   for (const [x, z, r, h, m] of configs) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), m === 0 ? hillMat1 : hillMat2);

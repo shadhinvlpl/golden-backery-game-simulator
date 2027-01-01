@@ -1,6 +1,5 @@
 import {
   APRON_SWATCHES,
-  BakeryStage,
   DEFAULT_INGREDIENTS,
   DEFAULT_MANAGER_APPEARANCE,
   DEFAULT_SAVED_PROGRESS,
@@ -44,13 +43,13 @@ function parseAppearance(raw: unknown): ManagerAppearance {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_MANAGER_APPEARANCE };
   const obj = raw as Partial<ManagerAppearance>;
   const validOutfits: ManagerOutfit[] = ['suit', 'chef_coat', 'casual', 'festive_kurta'];
-  const validHeadwear: ManagerHeadwear[] = ['flat_cap', 'chef_toque', 'visor', 'none'];
+  const validHats: ManagerHeadwear[] = ['flat_cap', 'chef_toque', 'visor', 'none'];
   const validHair: ManagerHairStyle[] = ['short', 'parted', 'bun'];
   return {
     outfit: validOutfits.includes(obj.outfit as ManagerOutfit)
       ? (obj.outfit as ManagerOutfit)
       : DEFAULT_MANAGER_APPEARANCE.outfit,
-    headwear: validHeadwear.includes(obj.headwear as ManagerHeadwear)
+    headwear: validHats.includes(obj.headwear as ManagerHeadwear)
       ? (obj.headwear as ManagerHeadwear)
       : DEFAULT_MANAGER_APPEARANCE.headwear,
     hairStyle: validHair.includes(obj.hairStyle as ManagerHairStyle)
@@ -102,16 +101,6 @@ function parseFestivalOverride(val: unknown): FestivalOverride {
   return valid.includes(val as FestivalOverride) ? (val as FestivalOverride) : 'auto';
 }
 
-function parseBakeryStage(val: unknown, servedOrders: number): BakeryStage {
-  const n = Number(val);
-  if (n >= 1 && n <= 5 && Number.isFinite(n)) {
-    return Math.round(n) as BakeryStage;
-  }
-  // Legacy saves without bakeryStage: preserve veteran shops at Stage 5, otherwise start humble at Stage 1
-  if (servedOrders >= 20) return 5;
-  return 1;
-}
-
 export function loadProgress(): SavedProgress {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -121,24 +110,45 @@ export function loadProgress(): SavedProgress {
         upgrades: { ...DEFAULT_UPGRADES },
         ingredients: { ...DEFAULT_INGREDIENTS },
         managerAppearance: { ...DEFAULT_MANAGER_APPEARANCE },
-        staffUniform: DEFAULT_STAFF_UNIFORM,
         unlockedStaffUniforms: [DEFAULT_STAFF_UNIFORM],
         festivalOverride: 'auto',
       };
     }
-    const parsed = JSON.parse(raw) as Partial<SavedProgress>;
+    const parsed = JSON.parse(raw) as Partial<SavedProgress> & {
+      ownedPlots?: number;
+      hiredStaff?: unknown;
+      unlockedItems?: unknown;
+      bakeryStage?: number;
+      upgrades?: Partial<SavedProgress['upgrades']> & { ovenLevel?: number };
+    };
     const upgrades = parsed.upgrades ?? DEFAULT_UPGRADES;
     const ing = parsed.ingredients ?? DEFAULT_INGREDIENTS;
     const uniforms = parseStaffUniforms(parsed.staffUniform, parsed.unlockedStaffUniforms);
     const servedOrders = Math.round(clampNumber(parsed.servedOrders, 0, 999999, 0));
 
-    return {
-      bakeryStage: parseBakeryStage(parsed.bakeryStage, servedOrders),
-      cash: Math.round(clampNumber(parsed.cash, 0, 9999999, DEFAULT_SAVED_PROGRESS.cash)),
-      reputation: Math.round(clampNumber(parsed.reputation, 1, 5, 3.0) * 10) / 10,
+    // Safely migrate legacy grind/extra-plot saves cleanly back to the single-bakery footprint
+    const hadGrindState =
+      parsed.ownedPlots !== undefined ||
+      parsed.hiredStaff !== undefined ||
+      parsed.unlockedItems !== undefined ||
+      parsed.bakeryStage !== undefined;
+
+    let cash = Math.round(clampNumber(parsed.cash, 0, 99999999, DEFAULT_SAVED_PROGRESS.cash));
+    if (hadGrindState && cash < DEFAULT_SAVED_PROGRESS.cash) {
+      cash = DEFAULT_SAVED_PROGRESS.cash;
+    }
+
+    const rawUpgrades = upgrades as unknown as Record<string, unknown>;
+    const legacyOven = typeof rawUpgrades.ovenLevel === 'number' ? rawUpgrades.ovenLevel : 0;
+
+    const migrated: SavedProgress = {
+      cash,
+      reputation: Math.round(clampNumber(parsed.reputation, 1, 5, DEFAULT_SAVED_PROGRESS.reputation) * 10) / 10,
       servedOrders,
       coldDrinks: Math.round(clampNumber(parsed.coldDrinks, 0, 99, DEFAULT_SAVED_PROGRESS.coldDrinks)),
       muted: Boolean(parsed.muted),
+      soundVolume: Math.round(clampNumber(parsed.soundVolume, 0, 1, DEFAULT_SAVED_PROGRESS.soundVolume) * 100) / 100,
+      voiceAnnouncements: parsed.voiceAnnouncements === undefined ? true : Boolean(parsed.voiceAnnouncements),
       autoInteract: Boolean(parsed.autoInteract),
       staffAutoWork: parsed.staffAutoWork === undefined ? true : Boolean(parsed.staffAutoWork),
       graphicsQuality: parseQuality(parsed.graphicsQuality),
@@ -147,7 +157,9 @@ export function loadProgress(): SavedProgress {
       unlockedStaffUniforms: uniforms.unlockedStaffUniforms,
       festivalOverride: parseFestivalOverride(parsed.festivalOverride),
       upgrades: {
-        ovenLevel: Math.round(clampNumber(upgrades.ovenLevel, 0, 3, 0)),
+        moveSpeedLevel: Math.round(clampNumber(upgrades.moveSpeedLevel, 0, 3, 0)),
+        bakeSpeedLevel: Math.round(clampNumber(upgrades.bakeSpeedLevel, 0, 3, clampNumber(legacyOven, 0, 3, 0))),
+        serveSpeedLevel: Math.round(clampNumber(upgrades.serveSpeedLevel, 0, 3, 0)),
         extraCakeTable: Boolean(upgrades.extraCakeTable),
         bannerLevel: Math.round(clampNumber(upgrades.bannerLevel, 0, 3, 0)),
         extraDineTables: Math.round(clampNumber(upgrades.extraDineTables, 0, 2, 0)),
@@ -160,13 +172,18 @@ export function loadProgress(): SavedProgress {
         cream: Math.round(clampNumber(ing.cream, 0, 999, DEFAULT_INGREDIENTS.cream)),
       },
     };
+
+    // Strip obsolete extra-plot/grind keys immediately in localStorage on migration
+    if (hadGrindState) {
+      saveProgress(migrated);
+    }
+    return migrated;
   } catch {
     return {
       ...DEFAULT_SAVED_PROGRESS,
       upgrades: { ...DEFAULT_UPGRADES },
       ingredients: { ...DEFAULT_INGREDIENTS },
       managerAppearance: { ...DEFAULT_MANAGER_APPEARANCE },
-      staffUniform: DEFAULT_STAFF_UNIFORM,
       unlockedStaffUniforms: [DEFAULT_STAFF_UNIFORM],
       festivalOverride: 'auto',
     };
