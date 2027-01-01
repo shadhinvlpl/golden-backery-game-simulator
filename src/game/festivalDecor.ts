@@ -278,8 +278,8 @@ export function buildFestivalDecorController(
               ? 0xc98a18
               : 0x2a1f16;
     groups[theme].add(
-      makeOfferBoardStand(offerTextures[theme], frameHex, -1.55, 9.65, 0.16),
-      makeOfferBoardStand(offerTextures[theme], frameHex, 4.75, 9.65, -0.16),
+      makeOfferBoardStand(offerTextures[theme], frameHex, -2.05, 10.0, 0.16),
+      makeOfferBoardStand(offerTextures[theme], frameHex, 5.25, 10.0, -0.16),
     );
     groups[theme].visible = false;
     root.add(groups[theme]);
@@ -288,19 +288,32 @@ export function buildFestivalDecorController(
   // ── 1. NEW YEAR (Gold & Black Flexes, Exterior + Interior Fairy Lights, Balloons, Confetti) ──
   {
     const g = groups.new_year;
-    // Exterior facade fairy lights
+    // Exterior roofline eave & entrance portico fairy lights
     g.add(
       makeFairyLightString(
         [
-          new THREE.Vector3(-15.5, 3.45, 9.35),
-          new THREE.Vector3(-10.5, 2.95, 9.55),
-          new THREE.Vector3(-4.5, 3.35, 9.35),
-          new THREE.Vector3(1.6, 2.85, 9.45),
-          new THREE.Vector3(7.6, 3.35, 9.35),
-          new THREE.Vector3(13.8, 3.05, 9.35),
+          new THREE.Vector3(-19.2, 4.62, 10.12),
+          new THREE.Vector3(-12.5, 4.22, 10.18),
+          new THREE.Vector3(-5.8, 4.62, 10.12),
+          new THREE.Vector3(1.6, 4.18, 10.18),
+          new THREE.Vector3(9.0, 4.62, 10.12),
+          new THREE.Vector3(16.0, 4.22, 10.18),
+          new THREE.Vector3(19.4, 4.62, 10.12),
         ],
-        40,
+        48,
         [0xffdc6b, 0xffffff, 0xffb833, 0xffe9a6],
+        festiveWhiteGlowMat,
+        wireMat,
+        sharedBulbGeo,
+      ).group,
+      makeFairyLightString(
+        [
+          new THREE.Vector3(-0.6, 2.95, 11.72),
+          new THREE.Vector3(1.6, 2.75, 11.82),
+          new THREE.Vector3(3.8, 2.95, 11.72),
+        ],
+        14,
+        [0xffdc6b, 0xffffff, 0xffb833],
         festiveWhiteGlowMat,
         wireMat,
         sharedBulbGeo,
@@ -327,13 +340,13 @@ export function buildFestivalDecorController(
 
     // Entrance + interior balloon clusters (1 InstancedMesh draw call)
     const balloonSpecs = [
-      // Exterior entrance
-      { x: -0.15, y: 1.95, z: 9.45, c: 0xf2c14e },
-      { x: -0.42, y: 2.25, z: 9.55, c: 0x1e1c1a },
-      { x: -0.18, y: 2.52, z: 9.4, c: 0xffe599 },
-      { x: 3.35, y: 1.95, z: 9.45, c: 0xf2c14e },
-      { x: 3.62, y: 2.25, z: 9.55, c: 0x1e1c1a },
-      { x: 3.38, y: 2.52, z: 9.4, c: 0xffe599 },
+      // Exterior entrance (clear of pilasters & portico)
+      { x: -0.35, y: 1.98, z: 9.85, c: 0xf2c14e },
+      { x: -0.62, y: 2.3, z: 9.95, c: 0x1e1c1a },
+      { x: -0.36, y: 2.58, z: 9.82, c: 0xffe599 },
+      { x: 3.55, y: 1.98, z: 9.85, c: 0xf2c14e },
+      { x: 3.82, y: 2.3, z: 9.95, c: 0x1e1c1a },
+      { x: 3.56, y: 2.58, z: 9.82, c: 0xffe599 },
       // Interior flanking divider wall behind cake display & cash counter
       { x: -6.95, y: 2.05, z: -1.78, c: 0xf2c14e },
       { x: -7.22, y: 2.38, z: -1.74, c: 0x1e1c1a },
@@ -402,16 +415,30 @@ export function buildFestivalDecorController(
   {
     const g = groups.christmas;
     g.add(
-      makeBuntingArc(-15.4, -8.6, 2.75, 10.65, 0.35, 14, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
-      makeBuntingArc(-0.4, 3.6, 2.65, 9.3, 0.22, 10, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-19.2, -9.2, 4.66, 10.12, 0.35, 18, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-9.0, 9.0, 4.66, 10.12, 0.38, 28, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(9.2, 19.2, 4.66, 10.12, 0.35, 18, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-0.6, 3.8, 2.86, 10.62, 0.22, 10, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
       makeBuntingArc(-14.6, 14.2, 4.08, -2.14, 0.38, 28, [0xb82226, 0x1d6b38, 0xf5cf62], sharedFlagGeo, sharedFlagMat),
     );
+    // Exterior festive holly wreaths on the solid front bakery facade flanking the entrance
+    const wreathMat = new THREE.MeshStandardMaterial({ color: 0x1b5c30, roughness: 0.85 });
+    const bowMat = new THREE.MeshStandardMaterial({ color: 0xb82226, roughness: 0.5 });
+    for (const wx of [-1.85, 4.95]) {
+      const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 8, 16), wreathMat);
+      wreath.position.set(wx, 2.15, 9.31);
+      const bow = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.08), bowMat);
+      bow.position.set(wx, 2.44, 9.35);
+      g.add(wreath, bow);
+    }
     // Exterior + interior star lanterns
     for (const [lx, ly, lz] of [
-      [-13.8, 2.78, 10.5],
-      [-10.2, 2.78, 10.5],
-      [0.4, 2.78, 9.38],
-      [2.8, 2.78, 9.38],
+      [-14.2, 4.42, 10.18],
+      [-9.8, 4.42, 10.18],
+      [-0.35, 2.75, 10.58],
+      [3.55, 2.75, 10.58],
+      [11.2, 4.42, 10.18],
+      [16.2, 4.42, 10.18],
       [-8.0, 3.68, -2.06],
       [-3.2, 3.68, -2.06],
       [3.2, 3.68, -2.06],
@@ -471,11 +498,13 @@ export function buildFestivalDecorController(
     g.add(
       makeFloorDecal(pookalamTex, 1.6, 7.1, 2.35), // Exterior entrance walkway
       makeFloorDecal(pookalamTex, 1.6, 4.9, 2.6), // Prominent interior welcome hall Pookalam
-      makeBuntingArc(-15.4, -8.6, 2.75, 10.65, 0.35, 14, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
-      makeBuntingArc(-0.4, 3.6, 2.65, 9.3, 0.22, 10, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-19.2, -9.2, 4.66, 10.12, 0.35, 18, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-9.0, 9.0, 4.66, 10.12, 0.38, 28, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(9.2, 19.2, 4.66, 10.12, 0.35, 18, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-0.6, 3.8, 2.86, 10.62, 0.22, 10, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
       makeBuntingArc(-14.6, 14.2, 4.08, -2.14, 0.38, 28, [0xfff8e6, 0xd9a226], sharedFlagGeo, sharedFlagMat),
-      makeBrassLamp(-0.05, 0.02, 9.3, sharedBrassMat, amberFlameMat),
-      makeBrassLamp(3.25, 0.02, 9.3, sharedBrassMat, amberFlameMat),
+      makeBrassLamp(-0.35, 0.02, 9.92, sharedBrassMat, amberFlameMat),
+      makeBrassLamp(3.55, 0.02, 9.92, sharedBrassMat, amberFlameMat),
       makeBrassLamp(-7.3, 0.04, -1.72, sharedBrassMat, amberFlameMat),
       makeBrassLamp(4.95, 0.04, -1.72, sharedBrassMat, amberFlameMat),
     );
@@ -485,15 +514,19 @@ export function buildFestivalDecorController(
   {
     const g = groups.eid;
     g.add(
-      makeBuntingArc(-15.4, -8.6, 2.75, 10.65, 0.35, 14, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
-      makeBuntingArc(-0.4, 3.6, 2.65, 9.3, 0.22, 10, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-19.2, -9.2, 4.66, 10.12, 0.35, 18, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-9.0, 9.0, 4.66, 10.12, 0.38, 28, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(9.2, 19.2, 4.66, 10.12, 0.35, 18, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
+      makeBuntingArc(-0.6, 3.8, 2.86, 10.62, 0.22, 10, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
       makeBuntingArc(-14.6, 14.2, 4.08, -2.14, 0.38, 28, [0x0f754f, 0xf2c852], sharedFlagGeo, sharedFlagMat),
     );
     for (const [lx, ly, lz] of [
-      [-13.6, 2.72, 10.4],
-      [-10.4, 2.72, 10.4],
-      [0.35, 2.72, 9.36],
-      [2.85, 2.72, 9.36],
+      [-14.2, 4.42, 10.18],
+      [-9.8, 4.42, 10.18],
+      [-0.35, 2.74, 10.58],
+      [3.55, 2.74, 10.58],
+      [11.2, 4.42, 10.18],
+      [16.2, 4.42, 10.18],
       [-8.0, 3.64, -2.06],
       [-3.2, 3.64, -2.06],
       [3.2, 3.64, -2.06],
@@ -518,7 +551,7 @@ export function buildFestivalDecorController(
       star.position.set(cx + 0.28, cy + 0.12, cz + 0.02);
       g.add(moon, star);
     };
-    addCrescent(1.6, 3.18, 9.18); // Exterior entrance arch
+    addCrescent(1.6, 3.12, 10.52); // Centered on front entrance portico canopy
     addCrescent(0, 3.35, -2.14); // Interior above pass-through hatch
   }
 
@@ -533,14 +566,11 @@ export function buildFestivalDecorController(
     const tmpCol = new THREE.Color();
     for (let i = 0; i < count; i++) {
       let x = 0;
-      let yBase = 2.66;
-      let z = 9.32;
-      if (i < 18) {
-        x = THREE.MathUtils.lerp(-0.2, 3.4, i / 17);
-      } else if (i < 34) {
-        x = THREE.MathUtils.lerp(-15.0, -9.0, (i - 18) / 15);
-        yBase = 2.8;
-        z = 10.6;
+      let yBase = 4.62;
+      let z = 10.12;
+      if (i < 34) {
+        // Long golden konna garland draped along the entire front roofline eave
+        x = THREE.MathUtils.lerp(-18.8, 18.8, i / 33);
       } else {
         // Interior divider wall konna garland
         x = THREE.MathUtils.lerp(-14.6, 14.2, (i - 34) / 25);
@@ -559,8 +589,8 @@ export function buildFestivalDecorController(
     if (konnaInst.instanceColor) konnaInst.instanceColor.needsUpdate = true;
     g.add(
       konnaInst,
-      makeBrassLamp(-0.05, 0.02, 9.3, sharedBrassMat, amberFlameMat),
-      makeBrassLamp(3.25, 0.02, 9.3, sharedBrassMat, amberFlameMat),
+      makeBrassLamp(-0.35, 0.02, 9.92, sharedBrassMat, amberFlameMat),
+      makeBrassLamp(3.55, 0.02, 9.92, sharedBrassMat, amberFlameMat),
       makeBrassLamp(-7.3, 0.04, -1.72, sharedBrassMat, amberFlameMat),
       makeBrassLamp(4.95, 0.04, -1.72, sharedBrassMat, amberFlameMat),
     );
@@ -575,14 +605,15 @@ export function buildFestivalDecorController(
       makeFloorDecal(rangoliTex, 1.6, 4.9, 2.6), // Interior welcome hall
       makeFairyLightString(
         [
-          new THREE.Vector3(-15.5, 3.45, 9.35),
-          new THREE.Vector3(-9.5, 2.95, 9.55),
-          new THREE.Vector3(-3.5, 3.35, 9.35),
-          new THREE.Vector3(1.6, 2.85, 9.45),
-          new THREE.Vector3(8.5, 3.35, 9.35),
-          new THREE.Vector3(14.5, 3.05, 9.35),
+          new THREE.Vector3(-19.4, 4.66, 10.12),
+          new THREE.Vector3(-12.5, 4.30, 10.12),
+          new THREE.Vector3(-5.6, 4.66, 10.12),
+          new THREE.Vector3(1.6, 4.26, 10.12),
+          new THREE.Vector3(8.8, 4.66, 10.12),
+          new THREE.Vector3(15.2, 4.34, 10.12),
+          new THREE.Vector3(19.4, 4.66, 10.12),
         ],
-        40,
+        48,
         [0xffcf40, 0xff9a1f, 0xffe88c],
         warmGlowMat,
         wireMat,
@@ -605,12 +636,18 @@ export function buildFestivalDecorController(
       ).group,
     );
 
-    // Instanced rows of terracotta diyas outside facade + along interior divider plinth
-    const diyaCoords: Array<[number, number]> = [];
-    for (let i = 0; i < 13; i++) diyaCoords.push([-14.8 + i * 1.15, 9.32]);
-    for (let i = 0; i < 13; i++) diyaCoords.push([3.55 + i * 1.05, 9.32]);
-    for (let i = 0; i < 10; i++) diyaCoords.push([-14.0 + i * 1.25, -2.02]);
-    for (let i = 0; i < 4; i++) diyaCoords.push([2.7 + i * 0.8, -2.02]);
+    // Instanced rows of terracotta diyas on front wall stone dado ledge, compound wall top, & interior divider plinth
+    const diyaCoords: Array<[number, number, number]> = [];
+    // Front solid wall stone dado ledge (skipping traveler window & main entrance)
+    for (let i = 0; i < 4; i++) diyaCoords.push([-18.2 + i * 0.9, 1.14, 9.31]);
+    for (let i = 0; i < 8; i++) diyaCoords.push([-8.6 + i * 1.15, 1.14, 9.31]);
+    for (let i = 0; i < 12; i++) diyaCoords.push([4.0 + i * 1.25, 1.14, 9.31]);
+    // Front compound wall top (flanking the open walkway)
+    for (let i = 0; i < 7; i++) diyaCoords.push([-8.6 + i * 1.2, 1.32, 11.55]);
+    for (let i = 0; i < 10; i++) diyaCoords.push([4.6 + i * 1.65, 1.32, 11.55]);
+    // Interior divider plinth
+    for (let i = 0; i < 10; i++) diyaCoords.push([-14.0 + i * 1.25, 0.075, -2.02]);
+    for (let i = 0; i < 4; i++) diyaCoords.push([2.7 + i * 0.8, 0.075, -2.02]);
 
     const bowlGeo = new THREE.CylinderGeometry(0.11, 0.065, 0.07, 8);
     const bowlMat = new THREE.MeshStandardMaterial({ color: 0xb85324, roughness: 0.8 });
@@ -618,13 +655,13 @@ export function buildFestivalDecorController(
     const flames = new THREE.InstancedMesh(new THREE.ConeGeometry(0.042, 0.13, 6), amberFlameMat, diyaCoords.length);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < diyaCoords.length; i++) {
-      const [dx, dz] = diyaCoords[i];
-      dummy.position.set(dx, 0.075, dz);
+      const [dx, dy, dz] = diyaCoords[i];
+      dummy.position.set(dx, dy, dz);
       dummy.scale.setScalar(1);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
       bowls.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(dx, 0.16, dz);
+      dummy.position.set(dx, dy + 0.085, dz);
       dummy.updateMatrix();
       flames.setMatrixAt(i, dummy.matrix);
     }

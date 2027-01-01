@@ -465,7 +465,7 @@ export function buildBakeryDetails(
   const curbInst = new THREE.InstancedMesh(curbGeo, curbMat, curbCount);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < curbCount; i++) {
-    dummy.position.set(-24 + i * 1.56, 0.08, 11.45);
+    dummy.position.set(-24 + i * 1.56, 0.08, 12.48);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
@@ -549,8 +549,8 @@ export function buildBakeryDetails(
   const lampCenters = [-18, -2, 14];
   root.add(mothInst);
 
-  // Exterior Kerala-style Horn Loudspeaker / Soundbox above front entrance arch (right side)
-  const speakerPos = new THREE.Vector3(3.48, 2.72, 9.18);
+  // Exterior Kerala-style Horn Loudspeaker / Soundbox mounted cleanly on solid front facade wall right of entrance
+  const speakerPos = new THREE.Vector3(4.45, 2.92, 9.38);
   const speakerGroup = new THREE.Group();
   speakerGroup.position.copy(speakerPos);
   speakerGroup.rotation.y = 0.22; // Angled slightly toward sidewalk & highway traffic

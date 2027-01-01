@@ -13,7 +13,6 @@ import {
   createFrostingBumpMap,
   createKitchenTileTexture,
   createLightConeTexture,
-  createMainSignTexture,
   createMarbleMaps,
   createOiledWoodMaps,
   createPlasterTexture,
@@ -27,6 +26,7 @@ import {
   createVinylFlexBumpMap,
   createWoodFloorTexture,
 } from './textures';
+import { buildBakeryExterior } from './bakeryExterior';
 
 export interface MaterialLibrary {
   creamPlaster: THREE.MeshStandardMaterial;
@@ -2039,51 +2039,19 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
   frontFloor.receiveShadow = true;
   group.add(frontFloor);
 
-  // Back wall (Z = -15.0)
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(38.4, 4.6, 0.44), mats.creamPlaster);
-  backWall.position.set(0, 2.3, -15.0);
-  backWall.receiveShadow = true;
-  const backSubway = new THREE.Mesh(new THREE.PlaneGeometry(37.6, 3.4), mats.subwayTile);
-  backSubway.position.set(0, 1.75, -14.76);
-  group.add(backWall, backSubway);
+  // Solid enclosed exterior shell, pitched terracotta roof, golden signboards, posters, compound wall & gate
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe9a6 });
+  const exterior = buildBakeryExterior(mats, maxAnisotropy, bulbMat);
+  group.add(exterior.group);
 
-  // Side walls (taller along kitchen back, cutaway lower along front shop for diorama visibility)
-  const leftWallBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 12.6), mats.creamPlaster);
-  leftWallBack.position.set(-19.0, 2.3, -8.75);
-  const leftWallFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.2, 11.6), mats.creamPlaster);
-  leftWallFront.position.set(-19.0, 1.1, 3.25);
-  const rightWallBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 12.6), mats.creamPlaster);
-  rightWallBack.position.set(19.0, 2.3, -8.75);
-  // Split front East wall so Z = 1.55..4.95 forms a clean open expansion archway when Plot #6+ unlocks
-  const rightWallFrontA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.0, 4.1), mats.creamPlaster);
-  rightWallFrontA.position.set(19.0, 1.0, -0.5);
-  const rightWallFrontB = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.0, 4.1), mats.creamPlaster);
-  rightWallFrontB.position.set(19.0, 1.0, 7.0);
-  const eastArchPostA = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.2, 0.24), mats.darkWood);
-  eastArchPostA.position.set(19.0, 1.1, 1.55);
-  const eastArchPostB = eastArchPostA.clone();
-  eastArchPostB.position.z = 4.95;
-  const eastArchTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.26, 3.64), mats.darkWood);
-  eastArchTop.position.set(19.0, 2.28, 3.25);
+  // Interior white glazed subway tile cladding on kitchen back wall (strictly clear of inner wall face z = -14.75)
+  const backSubway = new THREE.Mesh(new THREE.PlaneGeometry(37.4, 3.4), mats.subwayTile);
+  backSubway.position.set(0, 1.75, -14.72);
+  group.add(backSubway);
 
+  // Kept as empty group for BakeryEngine interface compatibility
   const eastExpansionDoorBarrier = new THREE.Group();
-  const eastBarrierWall = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.95, 3.4), mats.creamPlaster);
-  eastBarrierWall.position.set(19.0, 0.98, 3.25);
-  const eastBarrierWainscot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 3.3), mats.oiledWood);
-  eastBarrierWainscot.position.set(19.0, 0.36, 3.25);
-  eastExpansionDoorBarrier.add(eastBarrierWall, eastBarrierWainscot);
-
-  group.add(
-    leftWallBack,
-    leftWallFront,
-    rightWallBack,
-    rightWallFrontA,
-    rightWallFrontB,
-    eastArchPostA,
-    eastArchPostB,
-    eastArchTop,
-    eastExpansionDoorBarrier,
-  );
+  eastExpansionDoorBarrier.visible = true;
 
   // Tall SOLID INTERIOR DIVIDING WALL (Z = -2.5) — customers outside/front CANNOT see into kitchen!
   // Includes pass-through hatch (X: -1.8..+1.8) and swinging staff-only doorway (X: +5.4..+7.0)
@@ -2271,105 +2239,32 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     group.add(sack);
   }
 
-  // Front facade (Z = +9.0): Roadside Traveler Ordering Window (left) + cutaway glass + open entrance
-  const frontWallLeft = new THREE.Mesh(new THREE.BoxGeometry(4.0, 3.0, 0.38), mats.creamPlaster);
-  frontWallLeft.position.set(-17.0, 1.5, 9.0);
-  const windowCounter = new THREE.Mesh(new THREE.BoxGeometry(6.0, 1.08, 0.48), mats.creamPlaster);
-  windowCounter.position.set(-12.0, 0.54, 9.0);
-  const windowLedge = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.11, 0.96), mats.marble);
-  windowLedge.position.set(-12.0, 1.12, 9.18);
-  const windowPillarR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.0, 0.4), mats.creamPlaster);
-  windowPillarR.position.set(-8.8, 1.5, 9.0);
-  const windowLintel = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.46, 0.42), mats.creamPlaster);
-  windowLintel.position.set(-12.0, 2.8, 9.0);
-
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.1, 1.9), mats.awningStripe);
-  awning.position.set(-12.0, 2.95, 9.88);
-  awning.rotation.x = 0.3;
+  // Traveler Window overhanging awning & service bell (mounted on enclosed front facade wall)
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.1, 1.85), mats.awningStripe);
+  awning.position.set(-12.0, 2.66, 9.96);
+  awning.rotation.x = 0.28;
   const windowBell = new THREE.Mesh(
     new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
     mats.brass,
   );
-  windowBell.position.set(-9.8, 1.18, 9.42);
-
-  // Low front display glass wall & brass entrance posts (keeps interior crystal clear!)
-  const lowCurbL = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.46, 0.3), mats.oiledWood);
-  lowCurbL.position.set(-4.4, 0.23, 9.0);
-  const lowGlassL = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.9, 0.06), mats.counterGlass);
-  lowGlassL.position.set(-4.4, 0.9, 9.0);
-
-  const entryPostL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.0, 0.28), mats.darkWood);
-  entryPostL.position.set(0.0, 1.0, 9.0);
-  const entryPostR = entryPostL.clone();
-  entryPostR.position.x = 3.2;
-
-  const lowCurbR = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.46, 0.3), mats.oiledWood);
-  lowCurbR.position.set(11.1, 0.23, 9.0);
-  const lowGlassR = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.9, 0.06), mats.counterGlass);
-  lowGlassR.position.set(11.1, 0.9, 9.0);
+  windowBell.position.set(-9.8, 1.18, 9.48);
 
   const travelerBayGroup = new THREE.Group();
   travelerBayGroup.name = 'Stage4TravelerBay';
   travelerBayGroup.add(awning, windowBell);
 
-  group.add(
-    frontWallLeft,
-    windowCounter,
-    windowLedge,
-    windowPillarR,
-    windowLintel,
-    lowCurbL,
-    lowGlassL,
-    entryPostL,
-    entryPostR,
-    lowCurbR,
-    lowGlassR,
-  );
-
-  // ── PROMINENT SCALED EXTERIOR 3D ADVERTISEMENTS & FLEXES ──
-  // 1. Giant Illuminated "GOLDEN BAKERY" Rooftop Signboard crowning back parapet (Stage 5+)
+  // Kept as handle group; actual illuminated golden hero signboard is mounted on front roofline in buildBakeryExterior
   const rooftopSignGroup = new THREE.Group();
   rooftopSignGroup.name = 'Stage5RooftopSign';
-  const sharedMainSignTex = createMainSignTexture(maxAnisotropy);
   const localEntryTex = createLocalSignTexture(maxAnisotropy);
-  const mainSignFrame = new THREE.Mesh(new THREE.BoxGeometry(28.6, 4.4, 0.48), mats.brass);
-  mainSignFrame.position.set(0, 6.75, -14.95);
-  const mainSignMat = new THREE.MeshStandardMaterial({
-    map: sharedMainSignTex,
-    bumpMap: mats.vinylBump,
-    bumpScale: 0.015,
-    emissive: 0xffc85c,
-    emissiveIntensity: 0.42,
-    roughness: 0.32,
-  });
-  const mainSignFace = new THREE.Mesh(new THREE.PlaneGeometry(27.8, 3.95), mainSignMat);
-  mainSignFace.position.set(0, 6.75, -14.68);
-  rooftopSignGroup.add(mainSignFrame, mainSignFace);
-
-  // Batch all 36 marquee bulbs into 1 InstancedMesh draw call
-  const bulbGeo = new THREE.SphereGeometry(0.14, 7, 7);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe9a6 });
-  const marqueeBulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, 36);
-  const dummy = new THREE.Object3D();
-  let bi = 0;
-  for (let i = 0; i < 18; i++) {
-    const bx = -13.6 + i * 1.6;
-    dummy.position.set(bx, 8.95, -14.6);
-    dummy.scale.setScalar(1);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    marqueeBulbs.setMatrixAt(bi++, dummy.matrix);
-    dummy.position.set(bx, 4.55, -14.6);
-    dummy.updateMatrix();
-    marqueeBulbs.setMatrixAt(bi++, dummy.matrix);
-  }
-  marqueeBulbs.instanceMatrix.needsUpdate = true;
-  rooftopSignGroup.add(marqueeBulbs);
+  const sharedMainSignTex = exterior.mainSignMat.map as THREE.CanvasTexture;
+  const mainSignMat = exterior.mainSignMat;
+  const entrySignMat = exterior.entrySignMat;
   group.add(rooftopSignGroup);
 
-  // 2. Front Traveler Window Illuminated Canopy Flex (Stage 4+)
-  const canopyFrame = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.35, 0.24), mats.darkSteel);
-  canopyFrame.position.set(-12.0, 3.72, 9.1);
+  // 2. Front Traveler Window Illuminated Canopy Flex (mounted flush on solid front wall z = 9.25)
+  const canopyFrame = new THREE.Mesh(new THREE.BoxGeometry(6.9, 1.18, 0.22), mats.darkSteel);
+  canopyFrame.position.set(-12.0, 3.68, 9.34);
   const canopyMat = new THREE.MeshStandardMaterial({
     map: createCanopySignTexture(maxAnisotropy),
     bumpMap: mats.vinylBump,
@@ -2378,25 +2273,10 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     emissiveIntensity: 0.34,
     roughness: 0.34,
   });
-  const canopyFace = new THREE.Mesh(new THREE.PlaneGeometry(7.32, 1.12), canopyMat);
-  canopyFace.position.set(-12.0, 3.72, 9.24);
+  const canopyFace = new THREE.Mesh(new THREE.PlaneGeometry(6.62, 0.98), canopyMat);
+  canopyFace.position.set(-12.0, 3.68, 9.46);
   travelerBayGroup.add(canopyFrame, canopyFace);
   group.add(travelerBayGroup);
-
-  // 2b. Compact Front Entrance Arch Signboard (swaps between plain local board & Golden Bakery)
-  const entryLintel = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.68, 0.26), mats.darkWood);
-  entryLintel.position.set(1.6, 2.24, 9.0);
-  const entrySignMat = new THREE.MeshStandardMaterial({
-    map: sharedMainSignTex,
-    bumpMap: mats.vinylBump,
-    bumpScale: 0.015,
-    emissive: 0xffc85c,
-    emissiveIntensity: 0.32,
-    roughness: 0.32,
-  });
-  const entrySignFace = new THREE.Mesh(new THREE.PlaneGeometry(3.26, 0.52), entrySignMat);
-  entrySignFace.position.set(1.6, 2.24, 9.14);
-  group.add(entryLintel, entrySignFace);
 
   // 3. Vertical Roadside Flex Banners (Stage 5+)
   const bannersGroup = new THREE.Group();
@@ -2450,7 +2330,7 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
   addAoStrip(group, 23.2, 0.78, -15.35, -3.0, Math.PI / 2); // left wall seam
   addAoStrip(group, 23.2, 0.78, 15.35, -3.0, -Math.PI / 2); // right wall seam
 
-  // Soft angled morning sunlight shafts entering through front storefront windows
+  // Soft angled morning sunlight shaft entering strictly through the open main entrance doorway
   const sunShaftMat = new THREE.MeshBasicMaterial({
     map: mats.lightConeTex,
     color: 0xffe8b0,
@@ -2460,19 +2340,19 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  for (const sx of [-6.0, 1.6, 9.6]) {
-    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 6.4), sunShaftMat);
-    shaft.position.set(sx, 2.25, 6.6);
-    shaft.rotation.set(-0.58, 0, -0.14);
-    group.add(shaft);
-  }
+  const entryShaft = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 5.2), sunShaftMat);
+  entryShaft.position.set(1.6, 1.75, 6.9);
+  entryShaft.rotation.set(-0.56, 0, -0.1);
+  group.add(entryShaft);
 
-  // 4. Giant Upgradeable Roadside Flex Hoarding beside highway
+  // 4. Giant Upgradeable Roadside Flex Hoarding positioned cleanly outside the East compound wall
   const roadsideHoarding = buildRoadsideHoarding(mats, maxAnisotropy);
-  roadsideHoarding.group.position.set(22.8, 0.02, 11.4);
+  roadsideHoarding.group.position.set(25.4, 0.02, 11.6);
   roadsideHoarding.group.rotation.y = -0.35;
   roadsideHoarding.group.scale.setScalar(1.22);
   group.add(roadsideHoarding.group);
+
+  const dummy = new THREE.Object3D();
 
   // Batched highway center dashes (1 InstancedMesh at strictly y = 0.06 with polygonOffset)
   const dashCount = 26;
@@ -2573,8 +2453,8 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
   if (cityInst.instanceColor) cityInst.instanceColor.needsUpdate = true;
   group.add(cityInst);
 
-  // Batched front sidewalk flower planters (2 InstancedMeshes)
-  const planterXs = [-6.0, -0.5, 3.8, 10.5, 15.8];
+  // Batched front sidewalk flower planters tucked cleanly along solid front facade
+  const planterXs = [-6.0, -0.9, 4.1, 10.5, 15.8];
   const potInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.48, 0.56), mats.terracotta, planterXs.length);
   const bushInst = new THREE.InstancedMesh(
     new THREE.DodecahedronGeometry(0.36, 0),
@@ -2582,13 +2462,13 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     planterXs.length,
   );
   planterXs.forEach((px, i) => {
-    dummy.position.set(px, 0.28, 9.65);
+    dummy.position.set(px, 0.28, 9.75);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     potInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(px, 0.68, 9.65);
+    dummy.position.set(px, 0.68, 9.75);
     dummy.scale.set(1.2, 0.8, 0.9);
     dummy.updateMatrix();
     bushInst.setMatrixAt(i, dummy.matrix);

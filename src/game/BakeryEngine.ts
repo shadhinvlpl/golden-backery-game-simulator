@@ -916,6 +916,9 @@ export class BakeryEngine {
       // Front facade wall with open entrance gap (X: 0.1..3.1)
       { minX: -19.5, maxX: 0.1, minZ: 8.7, maxZ: 9.4 },
       { minX: 3.1, maxX: 19.5, minZ: 8.7, maxZ: 9.4 },
+      // Front compound wall segments flanking open walkway (X: -0.6..3.8) and leaving drive-thru open (X: -22.5..-9.2)
+      { minX: -9.2, maxX: -0.6, minZ: 11.35, maxZ: 11.75 },
+      { minX: 3.8, maxX: 22.5, minZ: 11.35, maxZ: 11.75 },
       // Solid interior dividing wall separating kitchen & customers with staff door gap (X: 5.4..7.0)
       { minX: -19.5, maxX: 5.42, minZ: -2.9, maxZ: -2.1 },
       { minX: 6.98, maxX: 19.5, minZ: -2.9, maxZ: -2.1 },
@@ -2685,10 +2688,10 @@ export class BakeryEngine {
     this.festivalDecor?.update(this.elapsedClock);
 
     if (this.phase === 'title') {
-      // Calm welcoming third-person entrance view framing the Golden Bakery storefront & manager
+      // Calm welcoming exterior view framing the compound walls, front facade, signage & pitched roof
       const sway = Math.sin(this.elapsedClock * 0.28) * 1.8;
-      this.camera.position.set(1.8 + sway, 3.2, 16.5 + Math.cos(this.elapsedClock * 0.22) * 1.2);
-      this.camera.lookAt(0.5, 2.2, 3.5);
+      this.camera.position.set(1.8 + sway, 4.5, 20.0 + Math.cos(this.elapsedClock * 0.22) * 0.6);
+      this.camera.lookAt(0.5, 3.7, 7.5);
     } else {
       this.updateManagerAndCamera(dt);
     }
