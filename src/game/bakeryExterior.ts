@@ -226,20 +226,10 @@ export function buildBakeryExterior(
     roughness: 0.88,
     metalness: 0.06,
   });
-  const compoundDadoMat = new THREE.MeshStandardMaterial({
-    map: createStoneDadoTexture(maxAnisotropy, 5, 1),
-    roughness: 0.88,
-    metalness: 0.06,
-  });
   const stoneCapMat = new THREE.MeshStandardMaterial({
     color: 0x4b443d,
     roughness: 0.78,
     metalness: 0.08,
-  });
-  const ironMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2124,
-    roughness: 0.42,
-    metalness: 0.82,
   });
   const extPlasterMat = mats.creamPlaster;
   const corniceMat = mats.darkWood;
@@ -753,94 +743,7 @@ export function buildBakeryExterior(
   if (buntInst.instanceColor) buntInst.instanceColor.needsUpdate = true;
   group.add(buntInst);
 
-  // ── 6. COMPOUND BOUNDARY WALLS & LAMP PILLARS (No gate, clean open walkway) ──
-  const compoundGroup = new THREE.Group();
-  compoundGroup.name = 'CompoundBoundaryWall';
-  const CW_H = 1.24; // plaster lower wall height
-  const CW_T = 0.34;
-  const CW_MIN_X = -22.5;
-  const CW_MAX_X = 22.5;
-  const CW_MIN_Z = -18.2;
-  const CW_FRONT_Z = 11.55;
-
-  const addCompoundSegment = (x: number, z: number, len: number, alongX: boolean) => {
-    const w = alongX ? len : CW_T;
-    const d = alongX ? CW_T : len;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.42, d + 0.04), compoundDadoMat);
-    base.position.set(x, 0.21, z);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, CW_H - 0.42, d), extPlasterMat);
-    body.position.set(x, 0.42 + (CW_H - 0.42) / 2, z);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.1, d + 0.1), stoneCapMat);
-    cap.position.set(x, CW_H + 0.04, z);
-    // Decorative black wrought-iron top railing bars
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.06, 0.05, alongX ? 0.06 : len), ironMat);
-    topRail.position.set(x, CW_H + 0.56, z);
-    const midRail = topRail.clone();
-    midRail.position.y = CW_H + 0.22;
-    compoundGroup.add(base, body, cap, topRail, midRail);
-
-    const picketCount = Math.max(2, Math.floor(len / 0.42));
-    for (let i = 0; i <= picketCount; i++) {
-      const f = i / picketCount - 0.5;
-      const px = alongX ? x + f * len : x;
-      const pz = alongX ? z : z + f * len;
-      const picket = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.52, 5), ironMat);
-      picket.position.set(px, CW_H + 0.34, pz);
-      compoundGroup.add(picket);
-    }
-  };
-
-  const addCompoundPillar = (x: number, z: number, height = 2.08, hasLamp = true) => {
-    const pBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.62), stoneCapMat);
-    pBase.position.set(x, 0.18, z);
-    const pShaft = new THREE.Mesh(new THREE.BoxGeometry(0.5, height - 0.44, 0.5), extPlasterMat);
-    pShaft.position.set(x, 0.36 + (height - 0.44) / 2, z);
-    const pCap = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 0.66), stoneCapMat);
-    pCap.position.set(x, height - 0.02, z);
-    compoundGroup.add(pBase, pShaft, pCap);
-    if (hasLamp) {
-      const lNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.14, 8), brassMat);
-      lNeck.position.set(x, height + 0.11, z);
-      const lGlobe = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), sconceBulbMat);
-      lGlobe.position.set(x, height + 0.28, z);
-      compoundGroup.add(lNeck, lGlobe);
-    }
-  };
-
-  // Back compound wall (North, Z = -18.2, continuous)
-  addCompoundSegment(0, CW_MIN_Z, CW_MAX_X - CW_MIN_X, true);
-  for (let x = CW_MIN_X; x <= CW_MAX_X; x += 7.5) {
-    addCompoundPillar(x, CW_MIN_Z, 2.05, Math.abs(x) % 15 === 0);
-  }
-
-  // West compound wall (Z: -18.2..9.0 — leaves Z: 9.0..11.55 open as sidewalk/drive-thru portal!)
-  addCompoundSegment(CW_MIN_X, -4.6, 27.2, false);
-  for (const z of [-12.0, -5.5, 1.5, 8.9]) {
-    addCompoundPillar(CW_MIN_X, z, 2.08, z === 8.9 || z === -5.5);
-  }
-
-  // East compound wall (Z: -18.2..9.0 — leaves Z: 9.0..11.55 open as pedestrian sidewalk portal!)
-  addCompoundSegment(CW_MAX_X, -4.6, 27.2, false);
-  for (const z of [-12.0, -5.5, 1.5, 8.9]) {
-    addCompoundPillar(CW_MAX_X, z, 2.08, z === 8.9 || z === -5.5);
-  }
-
-  // Front compound wall segments (Z = +11.55):
-  // • Wide open Drive-Thru / Traveler Bay opening: X: -22.5 .. -9.2 (keeps parking SUV, scooters & travelers 100% clear!)
-  // • Solid compound wall left of walkway: X: -9.2 .. -0.6 (len 8.6, center -4.9)
-  // • Clean open walkway gap (no gate): X: -0.6 .. +3.8 (4.4m wide)
-  // • Solid compound wall right of walkway: X: +3.8 .. +22.5 (len 18.7, center 13.15)
-  addCompoundSegment(-4.9, CW_FRONT_Z, 8.6, true);
-  addCompoundPillar(-9.2, CW_FRONT_Z, 2.08, true);
-  addCompoundPillar(-4.9, CW_FRONT_Z, 2.08, false);
-
-  addCompoundSegment(13.15, CW_FRONT_Z, 18.7, true);
-  addCompoundPillar(9.6, CW_FRONT_Z, 2.08, true);
-  addCompoundPillar(16.0, CW_FRONT_Z, 2.08, false);
-  addCompoundPillar(CW_MAX_X, CW_FRONT_Z, 2.08, true);
-  addCompoundPillar(CW_MIN_X, CW_FRONT_Z, 2.08, true);
-
-  // Subtle paved drive-thru lane apron outside West parcel window
+  // ── 6. DRIVE-THRU LANE APRON (Outer compound boundary wall removed so bakery opens directly to the road) ──
   const dtApron = new THREE.Mesh(
     new THREE.PlaneGeometry(3.3, 12.2),
     new THREE.MeshStandardMaterial({
@@ -853,7 +756,7 @@ export function buildBakeryExterior(
   );
   dtApron.rotation.x = -Math.PI / 2;
   dtApron.position.set(-20.8, 0.036, 4.2);
-  compoundGroup.add(dtApron);
+  group.add(dtApron);
   const dtLineMat = new THREE.MeshBasicMaterial({
     color: 0xf4c852,
     polygonOffset: true,
@@ -864,31 +767,8 @@ export function buildBakeryExterior(
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1.4), dtLineMat);
     dash.rotation.x = -Math.PI / 2;
     dash.position.set(-20.8, 0.044, -0.4 + i * 2.8);
-    compoundGroup.add(dash);
+    group.add(dash);
   }
-
-  // Neat flat masonry wall end-caps flanking the open walkway (no gate, no arch, no iron leaves)
-  for (const ex of [-0.6, 3.8]) {
-    const endCap = new THREE.Mesh(new THREE.BoxGeometry(0.46, CW_H + 0.08, 0.46), stoneCapMat);
-    endCap.position.set(ex, (CW_H + 0.08) / 2, CW_FRONT_Z);
-    const endTop = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.1, 0.54), stoneCapMat);
-    endTop.position.set(ex, CW_H + 0.1, CW_FRONT_Z);
-    compoundGroup.add(endCap, endTop);
-  }
-
-  // Low manicured hedge border tucked along interior of front compound wall
-  const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x3b6e35, roughness: 0.9 });
-  const hedgeSpecs: Array<[number, number, number]> = [
-    [-4.9, 10.95, 7.2],
-    [13.15, 10.95, 16.5],
-  ];
-  for (const [hx, hz, hw] of hedgeSpecs) {
-    const hedge = new THREE.Mesh(new THREE.BoxGeometry(hw, 0.56, 0.52), hedgeMat);
-    hedge.position.set(hx, 0.28, hz);
-    compoundGroup.add(hedge);
-  }
-
-  group.add(compoundGroup);
 
   return {
     group,

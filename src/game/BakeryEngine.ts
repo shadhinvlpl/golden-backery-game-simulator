@@ -932,9 +932,6 @@ export class BakeryEngine {
       // Front facade wall with open entrance gap (X: 0.1..3.1)
       { minX: -19.5, maxX: 0.1, minZ: 8.7, maxZ: 9.4 },
       { minX: 3.1, maxX: 19.5, minZ: 8.7, maxZ: 9.4 },
-      // Front compound wall segments flanking open walkway (X: -0.6..3.8) and leaving drive-thru open (X: -22.5..-9.2)
-      { minX: -9.2, maxX: -0.6, minZ: 11.35, maxZ: 11.75 },
-      { minX: 3.8, maxX: 22.5, minZ: 11.35, maxZ: 11.75 },
       // Solid interior dividing wall separating kitchen & customers with staff door gap (X: 5.4..7.0)
       { minX: -19.5, maxX: 5.42, minZ: -2.9, maxZ: -2.1 },
       { minX: 6.98, maxX: 19.5, minZ: -2.9, maxZ: -2.1 },
@@ -3252,23 +3249,31 @@ export class BakeryEngine {
     } else {
       this.managerVel.x = 0;
     }
-    const nextZ = THREE.MathUtils.clamp(this.managerPos.z + this.managerVel.z * dt, -14.1, 30.5);
+    const nextZ = THREE.MathUtils.clamp(this.managerPos.z + this.managerVel.z * dt, -14.1, 49.8);
     if (!this.isCollidingXZ(this.managerPos.x, nextZ)) {
       this.managerPos.z = nextZ;
     } else {
       this.managerVel.z = 0;
     }
-    // Smooth step-up elevation onto the Kerala house front sit-out veranda across the road (X: -4.1..7.3, Z: 28.2..31.0)
+    // Smooth step-up elevation onto Shafeeq's House dark granite sit-out veranda (X: -0.4..3.8, Z: 35.8..39.4)
     let groundY = 0.04;
-    if (this.managerPos.x >= -4.1 && this.managerPos.x <= 7.3) {
-      if (this.managerPos.z >= 29.1 && this.managerPos.z <= 31.1) {
+    if (this.managerPos.x >= -0.4 && this.managerPos.x <= 3.8) {
+      if (this.managerPos.z >= 35.8 && this.managerPos.z <= 39.5) {
         groundY = 0.52;
-      } else if (this.managerPos.z > 28.15 && this.managerPos.z < 29.1) {
-        const t = (this.managerPos.z - 28.15) / (29.1 - 28.15);
+      } else if (
+        this.managerPos.z > 34.4 &&
+        this.managerPos.z < 35.8 &&
+        this.managerPos.x >= 0.4 &&
+        this.managerPos.x <= 3.0
+      ) {
+        const t = (this.managerPos.z - 34.4) / (35.8 - 34.4);
         groundY = THREE.MathUtils.lerp(0.04, 0.52, t);
       }
     }
     this.managerPos.y = THREE.MathUtils.damp(this.managerPos.y, groundY, 16, dt);
+    if (this.neighborhood?.swingPivot) {
+      this.neighborhood.swingPivot.rotation.x = Math.sin(this.elapsedClock * 1.15) * 0.045;
+    }
 
     // Update Manager character transform, smooth shortest-arc turning & velocity-synced gait
     const speed = Math.hypot(this.managerVel.x, this.managerVel.z);

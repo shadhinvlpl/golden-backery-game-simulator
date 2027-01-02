@@ -2387,7 +2387,7 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     [27.0, 24.8, 1.48],
     [-33.0, -18.0, 1.65],
     [35.0, -19.5, 1.58],
-    [1.6, 44.8, 1.22],
+    [1.6, 54.5, 1.28],
   ];
   const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.28, 2.1, 8), mats.darkWood, treeCoords.length);
   const foliageGeo = new THREE.DodecahedronGeometry(1.0, 1);
@@ -2437,7 +2437,7 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     [66, -46, 9, 11, 8, 0xb9ae9f],
     [-62, 46, 12, 9, 9, 0xb2aa9f],
     [-32, 48, 14, 12, 10, 0xa6a39e],
-    [12, 49, 12, 10, 9, 0xb5aba0],
+    [12, 72, 12, 10, 9, 0xb5aba0],
     [42, 47, 15, 13, 10, 0xa3a5a8],
   ];
   const cityInst = new THREE.InstancedMesh(cityGeo, cityMat, citySpecs.length);
