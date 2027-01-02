@@ -322,7 +322,8 @@ export type StationId =
   | 'dine_3'
   | 'dine_4'
   | 'dine_5'
-  | 'dine_6';
+  | 'dine_6'
+  | 'soundbox_switch';
 
 export interface FloatingPopup {
   id: number;

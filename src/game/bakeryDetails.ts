@@ -4,6 +4,9 @@ import { MaterialLibrary } from './models';
 export interface BakeryDetailsController {
   root: THREE.Group;
   speakerPos: THREE.Vector3;
+  soundboxSwitchPos: THREE.Vector3;
+  soundboxSwitchGroup: THREE.Group;
+  setSoundboxSwitchState: (on: boolean) => void;
   triggerSoundboxPulse: (duration?: number) => void;
   update: (elapsed: number, duskFactor: number) => void;
   setStage: (stage: number) => void;
@@ -606,6 +609,144 @@ export function buildBakeryDetails(
   speakerGroup.add(spMountPlate, spArm, spAmpBox, spLed, spDriver, spHornBell, spHornRim, spPlug);
   root.add(speakerGroup);
 
+  // Physical 3D Soundbox Wall Switch mounted on solid interior front wall right beside main door (facing -Z into shop)
+  const soundboxSwitchPos = new THREE.Vector3(3.88, 1.48, 8.7);
+  const soundboxSwitchGroup = new THREE.Group();
+  soundboxSwitchGroup.name = 'SoundboxWallSwitch';
+  soundboxSwitchGroup.position.copy(soundboxSwitchPos);
+  soundboxSwitchGroup.rotation.y = Math.PI; // Front face points -Z into the bakery interior
+
+  const swFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.62, 0.08),
+    mats.darkSteel,
+  );
+  const swPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.38, 0.54, 0.09),
+    new THREE.MeshStandardMaterial({ color: 0xf4ece0, roughness: 0.42, metalness: 0.08 }),
+  );
+  swPlate.position.z = 0.012;
+  // Compact clean painted nameplate ("SOUNDBOX") — no technical filenames or debug text
+  const swLabelCanvas = document.createElement('canvas');
+  swLabelCanvas.width = 256;
+  swLabelCanvas.height = 64;
+  const swCtx = swLabelCanvas.getContext('2d')!;
+  swCtx.fillStyle = '#231914';
+  swCtx.fillRect(0, 0, 256, 64);
+  swCtx.strokeStyle = '#d4a34a';
+  swCtx.lineWidth = 4;
+  swCtx.strokeRect(4, 4, 248, 56);
+  swCtx.fillStyle = '#ffe29a';
+  swCtx.font = 'bold 30px sans-serif';
+  swCtx.textAlign = 'center';
+  swCtx.textBaseline = 'middle';
+  swCtx.fillText('SOUNDBOX', 128, 33);
+  const swLabelTex = new THREE.CanvasTexture(swLabelCanvas);
+  swLabelTex.colorSpace = THREE.SRGBColorSpace;
+  swLabelTex.anisotropy = Math.min(4, Math.max(1, maxAnisotropy));
+  const swLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.32, 0.085),
+    new THREE.MeshBasicMaterial({ map: swLabelTex }),
+  );
+  swLabel.position.set(0, 0.19, 0.062);
+
+  // Corner brass screws
+  const screwGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.018, 6);
+  for (const [sx, sy] of [
+    [-0.145, 0.225],
+    [0.145, 0.225],
+    [-0.145, -0.225],
+    [0.145, -0.225],
+  ]) {
+    const screw = new THREE.Mesh(screwGeo, mats.brass);
+    screw.rotation.x = Math.PI / 2;
+    screw.position.set(sx, sy, 0.06);
+    soundboxSwitchGroup.add(screw);
+  }
+
+  // Indicator LED bezel, glowing diode & subtle radial halo (Green ON / Dim Red OFF)
+  const swLedBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.024, 12), mats.darkSteel);
+  swLedBezel.rotation.x = Math.PI / 2;
+  swLedBezel.position.set(0, 0.085, 0.058);
+  const swLedMat = new THREE.MeshStandardMaterial({
+    color: 0x7a2424,
+    emissive: 0xa82020,
+    emissiveIntensity: 0.48,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const swLedBulb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), swLedMat);
+  swLedBulb.position.set(0, 0.085, 0.072);
+  const swHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xd93838,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const swHalo = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), swHaloMat);
+  swHalo.position.set(0, 0.085, 0.066);
+
+  // Recessed switch well + pivoting rocker lever
+  const swWell = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.22, 0.03),
+    new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.6, metalness: 0.2 }),
+  );
+  swWell.position.set(0, -0.09, 0.055);
+  const swLeverPivot = new THREE.Group();
+  swLeverPivot.position.set(0, -0.09, 0.062);
+  const swLever = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.17, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0xd9433a, roughness: 0.38, metalness: 0.12 }),
+  );
+  swLever.position.set(0, 0, 0.02);
+  const swLeverGrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.028, 0.056), mats.brass);
+  swLeverGrip.position.set(0, 0.045, 0.022);
+  swLeverPivot.add(swLever, swLeverGrip);
+  swLeverPivot.rotation.x = 0.38; // Default OFF (tilted down)
+
+  // Thin vertical conduit running up to roofline speaker & down to skirting
+  const conduitUp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.9, 6), mats.darkSteel);
+  conduitUp.position.set(0, 1.25, -0.02);
+  const conduitDown = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.2, 6), mats.darkSteel);
+  conduitDown.position.set(0, -0.88, -0.02);
+
+  soundboxSwitchGroup.add(
+    swFrame,
+    swPlate,
+    swLabel,
+    swLedBezel,
+    swLedBulb,
+    swHalo,
+    swWell,
+    swLeverPivot,
+    conduitUp,
+    conduitDown,
+  );
+  root.add(soundboxSwitchGroup);
+
+  const setSoundboxSwitchState = (on: boolean) => {
+    swLeverPivot.rotation.x = on ? -0.38 : 0.38;
+    const leverMat = swLever.material as THREE.MeshStandardMaterial;
+    if (on) {
+      swLedMat.color.setHex(0x4ef58c);
+      swLedMat.emissive.setHex(0x1ed965);
+      swLedMat.emissiveIntensity = 1.9;
+      swHaloMat.color.setHex(0x36f07e);
+      swHaloMat.opacity = 0.45;
+      leverMat.color.setHex(0x2ea85d);
+      spLedMat.color.setHex(0x4ef58c);
+    } else {
+      swLedMat.color.setHex(0x7a2424);
+      swLedMat.emissive.setHex(0xa82020);
+      swLedMat.emissiveIntensity = 0.48;
+      swHaloMat.color.setHex(0xd93838);
+      swHaloMat.opacity = 0.14;
+      leverMat.color.setHex(0xc44239);
+      spLedMat.color.setHex(0x6e2424);
+    }
+  };
+  setSoundboxSwitchState(false);
+
   let lastSec = -1;
   let adPulseUntil = -1;
   let latestElapsed = 0;
@@ -676,5 +817,14 @@ export function buildBakeryDetails(
     exteriorExpansionGroup.visible = stage >= 4;
   };
 
-  return { root, speakerPos, triggerSoundboxPulse, update, setStage };
+  return {
+    root,
+    speakerPos,
+    soundboxSwitchPos,
+    soundboxSwitchGroup,
+    setSoundboxSwitchState,
+    triggerSoundboxPulse,
+    update,
+    setStage,
+  };
 }

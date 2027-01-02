@@ -2380,14 +2380,14 @@ export function buildBakeryShell(mats: MaterialLibrary, maxAnisotropy: number): 
     [-24.0, 2.2, 1.28],
     [-26.5, 24.5, 1.52],
     [-14.5, 25.4, 1.18],
-    [-7.5, 25.0, 1.32],
-    [10.0, 25.2, 1.38],
+    [-12.5, 34.5, 1.32],
+    [15.8, 34.0, 1.38],
     [25.5, -9.0, 1.48],
     [28.5, 2.5, 1.25],
     [27.0, 24.8, 1.48],
     [-33.0, -18.0, 1.65],
     [35.0, -19.5, 1.58],
-    [0.0, 26.5, 1.22],
+    [1.6, 44.8, 1.22],
   ];
   const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.28, 2.1, 8), mats.darkWood, treeCoords.length);
   const foliageGeo = new THREE.DodecahedronGeometry(1.0, 1);

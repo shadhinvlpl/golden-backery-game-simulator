@@ -1,30 +1,45 @@
 /**
- * Procedural Web Audio synthesizer + Asset-First local voice clip loader for Golden Bakery.
+ * Procedural Web Audio synthesizer + Asset-First local audio clip loader for Golden Bakery.
  * - Zero browser TTS (speechSynthesis) or robotic voice fallbacks.
  * - Loads real human Malayalam audio clips strictly from /audio/ (public/audio/).
- * - Missing clips are skipped silently with zero errors or console spam.
- * - Exterior Soundbox clip is routed through a dedicated proximity-attenuated gain node.
+ * - Exterior Soundbox loops strictly outdoors and fades/mutes to 0 immediately indoors.
  */
 export type CustomerVoiceSlot = 'cake' | 'parcel' | 'snacks' | 'waiting' | 'paid';
 
 export type AudioClipSlot =
   | 'soundbox'
+  | 'mgr_ask_staff'
+  | 'staff_ok'
+  | 'mgr_ask_food'
+  | 'cust_paid'
   | 'cust_cake'
   | 'cust_parcel'
   | 'cust_snacks'
-  | 'cust_waiting'
-  | 'cust_paid'
-  | 'staff_ok';
+  | 'cust_waiting';
 
 const CLIP_PATHS: Record<AudioClipSlot, string> = {
   soundbox: '/audio/soundbox_promo.mp3',
+  mgr_ask_staff: '/audio/mgr_ask_staff.mp3',
+  staff_ok: '/audio/staff_ok_1.mp3',
+  mgr_ask_food: '/audio/mgr_ask_food.mp3',
+  cust_paid: '/audio/cust_thanks_1.mp3',
   cust_cake: '/audio/cust_cake_1.mp3',
   cust_parcel: '/audio/cust_parcel_1.mp3',
   cust_snacks: '/audio/cust_snacks_1.mp3',
   cust_waiting: '/audio/cust_waiting_1.mp3',
-  cust_paid: '/audio/cust_thanks_1.mp3',
-  staff_ok: '/audio/staff_ok_1.mp3',
 };
+
+const CLIP_ORDER: ReadonlyArray<AudioClipSlot> = [
+  'soundbox',
+  'mgr_ask_staff',
+  'staff_ok',
+  'mgr_ask_food',
+  'cust_paid',
+  'cust_cake',
+  'cust_parcel',
+  'cust_snacks',
+  'cust_waiting',
+];
 
 const CUSTOMER_SLOT_MAP: Record<CustomerVoiceSlot, AudioClipSlot> = {
   cake: 'cust_cake',
@@ -64,17 +79,21 @@ export class BakeryAudio {
   private volume = 0.75;
   private voiceEnabled = true;
 
-  // Asset-first local clip cache (null = confirmed missing/unplayable; skipped cleanly)
+  // Asset-first local clip cache (null = confirmed missing/unplayable)
+  private clipRawBytes = new Map<AudioClipSlot, ArrayBuffer | null>();
   private clipBuffers = new Map<AudioClipSlot, AudioBuffer | null>();
   private clipLoading = new Set<AudioClipSlot>();
-  private preloadStarted = false;
+  private clipDecoding = new Set<AudioClipSlot>();
+  private probeStarted = false;
 
   // Active voice sources for overlap control & clean fade/stop
   private soundboxSource: AudioBufferSourceNode | null = null;
   private activeCustomerSource: AudioBufferSourceNode | null = null;
   private activeStaffSource: AudioBufferSourceNode | null = null;
+  private activeSequenceKind: 'staff' | 'customer' | null = null;
   private lastCustomerVoiceAt = 0;
   private lastStaffVoiceAt = 0;
+  private lastSoundboxProx = 0;
 
   // Background café melody lookahead sequencer
   private musicActive = false;
@@ -110,31 +129,66 @@ export class BakeryAudio {
     this.activeCustomerSource = null;
     this.stopSource(this.activeStaffSource);
     this.activeStaffSource = null;
+    this.activeSequenceKind = null;
     if (this.soundboxGain && this.ctx) {
-      this.soundboxGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      this.soundboxGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.soundboxGain.gain.setValueAtTime(0, this.ctx.currentTime);
     }
   }
 
-  private loadClip(slot: AudioClipSlot): void {
-    if (this.clipBuffers.has(slot) || this.clipLoading.has(slot)) return;
+  private decodeClip(slot: AudioClipSlot): void {
+    if (this.clipBuffers.has(slot) || this.clipDecoding.has(slot)) return;
     const ctx = this.ctx;
-    if (!ctx) return;
+    const raw = this.clipRawBytes.get(slot);
+    if (!ctx || !raw) return;
+    this.clipDecoding.add(slot);
+    ctx
+      .decodeAudioData(raw.slice(0))
+      .then((buf) => {
+        this.clipBuffers.set(slot, buf);
+      })
+      .catch(() => {
+        this.clipBuffers.set(slot, null);
+      })
+      .finally(() => {
+        this.clipDecoding.delete(slot);
+      });
+  }
+
+  private loadClip(slot: AudioClipSlot): void {
+    if (this.clipRawBytes.has(slot) || this.clipLoading.has(slot)) {
+      if (this.clipRawBytes.get(slot) && this.ctx) this.decodeClip(slot);
+      return;
+    }
     this.clipLoading.add(slot);
     const url = CLIP_PATHS[slot];
     fetch(url, { cache: 'default' })
       .then(async (res) => {
-        if (!res.ok) return null;
+        if (!res.ok) {
+          this.clipRawBytes.set(slot, null);
+          this.clipBuffers.set(slot, null);
+          return;
+        }
         const ct = (res.headers.get('content-type') ?? '').toLowerCase();
         // Vite SPA fallback serves index.html (text/html) with HTTP 200 for missing files
-        if (ct.includes('text/html') || ct.includes('application/json')) return null;
+        if (ct.includes('text/html') || ct.includes('application/json')) {
+          this.clipRawBytes.set(slot, null);
+          this.clipBuffers.set(slot, null);
+          return;
+        }
         const arr = await res.arrayBuffer();
-        if (arr.byteLength < 64) return null;
-        return ctx.decodeAudioData(arr.slice(0));
-      })
-      .then((buf) => {
-        this.clipBuffers.set(slot, buf ?? null);
+        if (arr.byteLength < 64) {
+          this.clipRawBytes.set(slot, null);
+          this.clipBuffers.set(slot, null);
+          return;
+        }
+        this.clipRawBytes.set(slot, arr);
+        if (this.ctx) {
+          this.decodeClip(slot);
+        }
       })
       .catch(() => {
+        this.clipRawBytes.set(slot, null);
         this.clipBuffers.set(slot, null);
       })
       .finally(() => {
@@ -142,10 +196,15 @@ export class BakeryAudio {
       });
   }
 
-  private preloadLocalClips(): void {
-    if (this.preloadStarted || !this.ctx) return;
-    this.preloadStarted = true;
-    (Object.keys(CLIP_PATHS) as AudioClipSlot[]).forEach((slot) => this.loadClip(slot));
+  public probeLocalClips(): void {
+    if (this.probeStarted) {
+      if (this.ctx) {
+        CLIP_ORDER.forEach((slot) => this.decodeClip(slot));
+      }
+      return;
+    }
+    this.probeStarted = true;
+    CLIP_ORDER.forEach((slot) => this.loadClip(slot));
   }
 
   public setMuted(muted: boolean): void {
@@ -204,7 +263,7 @@ export class BakeryAudio {
       this.ctx.resume().catch(() => {});
     }
     this.startAmbience();
-    this.preloadLocalClips();
+    this.probeLocalClips();
     this.syncMusicScheduler();
   }
 
@@ -215,9 +274,11 @@ export class BakeryAudio {
       window.clearInterval(this.musicTimerId);
       this.musicTimerId = null;
     }
+    this.clipRawBytes.clear();
     this.clipBuffers.clear();
     this.clipLoading.clear();
-    this.preloadStarted = false;
+    this.clipDecoding.clear();
+    this.probeStarted = false;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
@@ -486,39 +547,44 @@ export class BakeryAudio {
   }
 
   /**
-   * Smoothly updates exterior Soundbox horn gain based on outdoor proximity.
-   * Strictly 0 when inside the bakery or outside the speaker radius.
+   * Loops /audio/soundbox_promo.mp3 strictly when outside the bakery walls.
+   * Immediately fades/mutes to 0 and stops when inside the bakery or muted.
    */
-  public updateSoundboxProximity(proximityFactor: number): void {
-    if (!this.soundboxGain || !this.ctx) return;
-    const clamped =
-      this.muted || !this.voiceEnabled || this.volume <= 0.005
-        ? 0
-        : Math.max(0, Math.min(1, proximityFactor));
-    this.soundboxGain.gain.setTargetAtTime(clamped * 0.85, this.ctx.currentTime, 0.14);
-  }
+  public updateSoundboxLoop(proximityFactor: number): boolean {
+    this.lastSoundboxProx = proximityFactor;
+    const shouldPlay =
+      !this.muted && this.voiceEnabled && this.volume > 0.005 && proximityFactor > 0.001;
 
-  /**
-   * Plays local /audio/soundbox_promo.mp3 strictly through the exterior speaker gain node.
-   * Silently skips if the file is missing, muted, or player is indoors. Returns duration (s) or 0.
-   */
-  public playSoundboxPromo(proximityFactor: number): number {
-    if (this.muted || !this.voiceEnabled || this.volume <= 0.005 || proximityFactor <= 0.04) {
-      return 0;
+    if (!shouldPlay) {
+      if (this.soundboxGain && this.ctx) {
+        this.soundboxGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.soundboxGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+      }
+      if (this.soundboxSource) {
+        this.stopSource(this.soundboxSource);
+        this.soundboxSource = null;
+      }
+      return false;
     }
+
     const ctx = this.getCtx();
-    if (!ctx || !this.soundboxGain || this.soundboxSource) return 0;
+    if (!ctx || !this.soundboxGain) return false;
+
+    const targetGain = Math.max(0, Math.min(1, proximityFactor)) * 0.85;
+    this.soundboxGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.08);
+
+    if (this.soundboxSource) return true;
 
     if (!this.clipBuffers.has('soundbox')) {
       this.loadClip('soundbox');
-      return 0;
+      return false;
     }
     const buf = this.clipBuffers.get('soundbox');
-    if (!buf) return 0;
+    if (!buf) return false;
 
-    this.updateSoundboxProximity(proximityFactor);
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    src.loop = true;
     src.connect(this.soundboxGain);
     src.onended = () => {
       if (this.soundboxSource === src) this.soundboxSource = null;
@@ -530,7 +596,191 @@ export class BakeryAudio {
     };
     this.soundboxSource = src;
     src.start(0);
-    return Math.max(1.5, Math.min(12, buf.duration));
+    return true;
+  }
+
+  public isSoundboxPlaying(): boolean {
+    return this.soundboxSource !== null && this.lastSoundboxProx > 0.001;
+  }
+
+  /** Helper: play a clip once on the master bus and call `onEnded` strictly when finished. */
+  private playSingleVoiceClip(
+    slot: AudioClipSlot,
+    gainLevel: number,
+    assignRef: (src: AudioBufferSourceNode | null) => void,
+    onEnded?: () => void,
+  ): boolean {
+    const ctx = this.getCtx();
+    if (!ctx || !this.masterGain) return false;
+    if (!this.clipBuffers.has(slot)) {
+      this.loadClip(slot);
+      return false;
+    }
+    const buf = this.clipBuffers.get(slot);
+    if (!buf) return false;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(Math.max(0.05, Math.min(1, gainLevel)), ctx.currentTime);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(gain);
+    gain.connect(this.masterGain);
+    src.onended = () => {
+      assignRef(null);
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore
+      }
+      if (!this.muted && this.voiceEnabled && this.volume > 0.005) {
+        onEnded?.();
+      }
+    };
+    assignRef(src);
+    src.start(0);
+    return true;
+  }
+
+  /**
+   * Manager → Staff dialogue sequence:
+   * Plays /audio/mgr_ask_staff.mp3 first, then /audio/staff_ok_1.mp3 immediately onended.
+   */
+  public playManagerToStaff(distanceFactor: number, force = false): boolean {
+    if (this.muted || !this.voiceEnabled || this.volume <= 0.005 || distanceFactor <= 0.01) {
+      return false;
+    }
+    const now = performance.now();
+    if (!force && now - this.lastStaffVoiceAt < 7500) return false;
+    if (this.activeSequenceKind || this.activeStaffSource || this.activeCustomerSource) {
+      return false;
+    }
+
+    const vol = Math.min(1, distanceFactor * 0.9);
+    const hasAsk = Boolean(this.clipBuffers.get('mgr_ask_staff'));
+    const hasReply = Boolean(this.clipBuffers.get('staff_ok'));
+    if (!hasAsk && !hasReply) {
+      this.loadClip('mgr_ask_staff');
+      this.loadClip('staff_ok');
+      return false;
+    }
+
+    this.activeSequenceKind = 'staff';
+    this.lastStaffVoiceAt = now;
+
+    if (hasAsk) {
+      const ok = this.playSingleVoiceClip(
+        'mgr_ask_staff',
+        vol,
+        (s) => {
+          this.activeStaffSource = s;
+        },
+        () => {
+          const playedReply = this.playSingleVoiceClip(
+            'staff_ok',
+            vol,
+            (s) => {
+              this.activeStaffSource = s;
+            },
+            () => {
+              if (this.activeSequenceKind === 'staff') this.activeSequenceKind = null;
+            },
+          );
+          if (!playedReply && this.activeSequenceKind === 'staff') {
+            this.activeSequenceKind = null;
+          }
+        },
+      );
+      if (!ok) {
+        this.activeSequenceKind = null;
+        return false;
+      }
+      return true;
+    }
+
+    // Fallback if only reply MP3 exists on disk
+    const ok = this.playSingleVoiceClip(
+      'staff_ok',
+      vol,
+      (s) => {
+        this.activeStaffSource = s;
+      },
+      () => {
+        if (this.activeSequenceKind === 'staff') this.activeSequenceKind = null;
+      },
+    );
+    if (!ok) this.activeSequenceKind = null;
+    return ok;
+  }
+
+  /**
+   * Manager → Customer dining table dialogue sequence:
+   * Plays /audio/mgr_ask_food.mp3 first, then /audio/cust_thanks_1.mp3 immediately onended.
+   */
+  public playManagerToCustomer(distanceFactor: number, force = false): boolean {
+    if (this.muted || !this.voiceEnabled || this.volume <= 0.005 || distanceFactor <= 0.01) {
+      return false;
+    }
+    const now = performance.now();
+    if (!force && now - this.lastCustomerVoiceAt < 4000) return false;
+    if (this.activeSequenceKind || this.activeCustomerSource || this.activeStaffSource) {
+      return false;
+    }
+
+    const vol = Math.min(1, distanceFactor * 0.92);
+    const hasAsk = Boolean(this.clipBuffers.get('mgr_ask_food'));
+    const hasReply = Boolean(this.clipBuffers.get('cust_paid'));
+    if (!hasAsk && !hasReply) {
+      this.loadClip('mgr_ask_food');
+      this.loadClip('cust_paid');
+      return false;
+    }
+
+    this.activeSequenceKind = 'customer';
+    this.lastCustomerVoiceAt = now;
+
+    if (hasAsk) {
+      const ok = this.playSingleVoiceClip(
+        'mgr_ask_food',
+        vol,
+        (s) => {
+          this.activeCustomerSource = s;
+        },
+        () => {
+          const playedReply = this.playSingleVoiceClip(
+            'cust_paid',
+            vol,
+            (s) => {
+              this.activeCustomerSource = s;
+            },
+            () => {
+              if (this.activeSequenceKind === 'customer') this.activeSequenceKind = null;
+            },
+          );
+          if (!playedReply && this.activeSequenceKind === 'customer') {
+            this.activeSequenceKind = null;
+          }
+        },
+      );
+      if (!ok) {
+        this.activeSequenceKind = null;
+        return false;
+      }
+      return true;
+    }
+
+    const ok = this.playSingleVoiceClip(
+      'cust_paid',
+      vol,
+      (s) => {
+        this.activeCustomerSource = s;
+      },
+      () => {
+        if (this.activeSequenceKind === 'customer') this.activeSequenceKind = null;
+      },
+    );
+    if (!ok) this.activeSequenceKind = null;
+    return ok;
   }
 
   /**
@@ -542,83 +792,26 @@ export class BakeryAudio {
       return false;
     }
     const now = performance.now();
-    if (now - this.lastCustomerVoiceAt < 2800 || this.activeCustomerSource) return false;
-    const ctx = this.getCtx();
-    if (!ctx || !this.masterGain) return false;
-
-    const clipKey = CUSTOMER_SLOT_MAP[slot];
-    if (!this.clipBuffers.has(clipKey)) {
-      this.loadClip(clipKey);
-      return false;
-    }
-    const buf = this.clipBuffers.get(clipKey);
-    if (!buf) return false;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(Math.min(1, distanceFactor * 0.85), ctx.currentTime);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.connect(gain);
-    gain.connect(this.masterGain);
-    src.onended = () => {
-      if (this.activeCustomerSource === src) this.activeCustomerSource = null;
-      try {
-        src.disconnect();
-        gain.disconnect();
-      } catch {
-        // Ignore
-      }
-    };
-    this.activeCustomerSource = src;
-    this.lastCustomerVoiceAt = now;
-    src.start(0);
-    return true;
-  }
-
-  /**
-   * Strict close-range staff crew check-in clip loaded from /audio/staff_ok_1.mp3.
-   * Silently skips if missing or overlapping; enforces cooldown so it never spams.
-   */
-  public playStaffCheckIn(distanceFactor: number): boolean {
-    if (this.muted || !this.voiceEnabled || this.volume <= 0.005 || distanceFactor <= 0.01) {
-      return false;
-    }
-    const now = performance.now();
     if (
-      now - this.lastStaffVoiceAt < 7500 ||
-      this.activeStaffSource ||
-      this.activeCustomerSource
+      now - this.lastCustomerVoiceAt < 2800 ||
+      this.activeSequenceKind ||
+      this.activeCustomerSource ||
+      this.activeStaffSource
     ) {
       return false;
     }
-    const ctx = this.getCtx();
-    if (!ctx || !this.masterGain) return false;
+    const clipKey = CUSTOMER_SLOT_MAP[slot];
+    const ok = this.playSingleVoiceClip(clipKey, Math.min(1, distanceFactor * 0.85), (s) => {
+      this.activeCustomerSource = s;
+    });
+    if (ok) this.lastCustomerVoiceAt = now;
+    return ok;
+  }
 
-    if (!this.clipBuffers.has('staff_ok')) {
-      this.loadClip('staff_ok');
-      return false;
-    }
-    const buf = this.clipBuffers.get('staff_ok');
-    if (!buf) return false;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(Math.min(1, distanceFactor * 0.78), ctx.currentTime);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.connect(gain);
-    gain.connect(this.masterGain);
-    src.onended = () => {
-      if (this.activeStaffSource === src) this.activeStaffSource = null;
-      try {
-        src.disconnect();
-        gain.disconnect();
-      } catch {
-        // Ignore
-      }
-    };
-    this.activeStaffSource = src;
-    this.lastStaffVoiceAt = now;
-    src.start(0);
-    return true;
+  /**
+   * Strict close-range staff crew check-in clip (delegates to Manager → Staff sequence).
+   */
+  public playStaffCheckIn(distanceFactor: number): boolean {
+    return this.playManagerToStaff(distanceFactor, false);
   }
 }

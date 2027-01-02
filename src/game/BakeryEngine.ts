@@ -71,6 +71,7 @@ import {
 } from './modelsExpansion';
 import { BakeryDetailsController, buildBakeryDetails } from './bakeryDetails';
 import { buildFestivalDecorController, FestivalDecorController } from './festivalDecor';
+import { buildKeralaNeighborhood, KeralaNeighborhoodResult } from './keralaNeighborhood';
 import { loadProgress, saveProgress } from './storage';
 import {
   createOrderBubbleTexture,
@@ -118,6 +119,7 @@ interface CustomerActor {
   speechLine: string;
   impatientSpoken: boolean;
   greetedNear: boolean;
+  diningAsked?: boolean;
   happyBubbleTimer: number;
 }
 
@@ -258,6 +260,7 @@ export class BakeryEngine {
 
   // Scene refs
   private shell!: ReturnType<typeof buildBakeryShell>;
+  private neighborhood: KeralaNeighborhoodResult | null = null;
   private mixerRig!: ReturnType<typeof buildSpiralMixer>;
   private sheeterRig!: ReturnType<typeof buildDoughSheeter>;
   private prooferRig!: ReturnType<typeof buildProoferCabinet>;
@@ -421,7 +424,8 @@ export class BakeryEngine {
   private festivalDecor: FestivalDecorController | null = null;
   private bakeryDetails: BakeryDetailsController | null = null;
 
-  // Exterior-only Soundbox & strict proximity Malayalam voice state (no TTS, no ad captions)
+  // Exterior-only Soundbox (strictly controlled by physical 3D wall switch, default OFF) & proximity Malayalam voice state
+  private soundboxEnabled = false;
   private voiceAnnouncements = true;
   private adAnnounceTimer = 3.5;
 
@@ -475,6 +479,7 @@ export class BakeryEngine {
     this.audio.setMuted(saved.muted);
     this.audio.setVolume(this.soundVolume);
     this.audio.setVoiceEnabled(this.voiceAnnouncements);
+    this.audio.probeLocalClips();
 
     this.isSoftwareGl = detectSoftwareWebGL();
     this.renderer = new THREE.WebGLRenderer({
@@ -630,17 +635,22 @@ export class BakeryEngine {
     return true;
   }
 
-  private getSoundboxProximity(): number {
-    const sp = this.bakeryDetails?.speakerPos;
-    if (!sp || this.managerPos.z < 8.6) return 0;
-    const doorFade = THREE.MathUtils.clamp((this.managerPos.z - 8.6) / 1.15, 0, 1);
-    const dist = Math.hypot(this.managerPos.x - sp.x, this.managerPos.z - sp.z);
-    if (dist >= SOUNDBOX_MAX_RADIUS) return 0;
-    const distFade = Math.pow(1 - dist / SOUNDBOX_MAX_RADIUS, 1.55);
-    return doorFade * distFade;
+  private isManagerOutsideBakery(): boolean {
+    const { x, z } = this.managerPos;
+    return z > 9.15 || z < -15.15 || x < -19.15 || x > 19.15;
   }
 
-  private showHappyBubble(c: CustomerActor): void {
+  private getSoundboxProximity(): number {
+    if (!this.isManagerOutsideBakery()) return 0;
+    const sp = this.bakeryDetails?.speakerPos;
+    if (!sp) return 0;
+    const dist = Math.hypot(this.managerPos.x - sp.x, this.managerPos.z - sp.z);
+    if (dist >= SOUNDBOX_MAX_RADIUS) return 0;
+    const distFade = Math.pow(1 - dist / SOUNDBOX_MAX_RADIUS, 1.2);
+    return Math.max(0.28, Math.min(1, distFade));
+  }
+
+  private showHappyBubble(c: CustomerActor, playAudio = true): void {
     const line = MALAYALAM_CUSTOMER_LINES.happy[0];
     const mat = c.bubble.material as THREE.SpriteMaterial;
     mat.map = this.getBubbleTex('happy', '', line);
@@ -650,7 +660,7 @@ export class BakeryEngine {
     const dist = Math.hypot(this.managerPos.x - c.pos.x, this.managerPos.z - c.pos.z);
     const inZone = this.isSameAcousticZone(this.managerPos.z, c.pos.z);
     c.bubble.visible = inZone && dist <= CUSTOMER_BUBBLE_RADIUS;
-    if (inZone && dist <= CUSTOMER_VOICE_RADIUS) {
+    if (playAudio && inZone && dist <= CUSTOMER_VOICE_RADIUS) {
       const distFactor = Math.max(0, 1 - dist / CUSTOMER_VOICE_RADIUS);
       this.audio.playCustomerVoice('paid', distFactor);
     }
@@ -687,6 +697,10 @@ export class BakeryEngine {
     // ── SURROUNDING WORLD: HORIZON HILLS & NEIGHBORING SHOPS ──
     const hills = buildHorizonHills();
     this.scene.add(hills);
+
+    // Phase 1 Open Neighborhood: Kerala road upgrades, coconut palms, house across the road & rocky outcrops
+    this.neighborhood = buildKeralaNeighborhood(this.mats, this.maxAnisotropy);
+    this.scene.add(this.neighborhood.group);
 
     // Nearby Rival Bakery ("Royal Oven") visible along the roadside
     const rival = buildRivalBakery(this.mats, this.maxAnisotropy);
@@ -836,6 +850,8 @@ export class BakeryEngine {
     // Authentic bakery micro-details: real-time wall clock, menu board, counter props, ceiling fans, AC, pallet/trays, welcome mat, A-frame, scooter & streetlamp moths
     this.bakeryDetails = buildBakeryDetails(this.mats, this.maxAnisotropy, this.cashRig.group.position);
     this.scene.add(this.bakeryDetails.root);
+    this.bakeryDetails.setSoundboxSwitchState(this.soundboxEnabled);
+    this.registerClickable('soundbox_switch', this.bakeryDetails.soundboxSwitchGroup, 1.3, 1.7, 1.2, 0, 0, 0.35);
 
     // Roadside Traveler Ordering Window proxy (Z = +9.0 facade)
     const windowAnchor = new THREE.Group();
@@ -948,6 +964,11 @@ export class BakeryEngine {
       { minX: 6.2, maxX: 8.8, minZ: -9.4, maxZ: -7.8 }, // cake_table_1
       { minX: 10.5, maxX: 13.1, minZ: -9.4, maxZ: -7.8, active: () => this.upgrades.extraCakeTable }, // cake_table_2
     ];
+    if (this.neighborhood) {
+      for (const nc of this.neighborhood.colliders) {
+        this.colliders.push(nc);
+      }
+    }
   }
 
   private isCollidingXZ(x: number, z: number): boolean {
@@ -963,6 +984,12 @@ export class BakeryEngine {
   }
 
   private isCameraWallBlocked(x: number, z: number): boolean {
+    const insideBakery =
+      this.managerPos.z < 9.0 && this.managerPos.x > -19.25 && this.managerPos.x < 19.25;
+    if (!insideBakery) {
+      // Allow free outdoor camera orbit when crossing the road & exploring the house yard
+      return false;
+    }
     if (x < -18.55 || x > 18.55 || z < -14.55) return true;
     // Front facade wall (open across main entrance doorway X: 0.3..2.9)
     if (z > 8.45 && z < 9.55 && x < 19.2 && !(x > 0.35 && x < 2.85)) return true;
@@ -1650,8 +1677,16 @@ export class BakeryEngine {
       case 'dine_6': {
         const dt = this.dineTables.find((t) => t.id === id)!;
         if (dt.status === 'dirty') return { label: 'Dining Table', action: 'Clear Table', detail: `Collect ₹${dt.pendingPay}`, canAct: true };
-        if (dt.status === 'eating') return { label: 'Dining Table', action: 'Guests Dining', detail: 'Enjoying snacks', canAct: false };
+        if (dt.status === 'eating') return { label: 'Dining Table', action: 'Check Food', detail: 'Ask guests', canAct: true };
         return { label: 'Dining Table', action: 'Open Table', detail: 'Ready for guests', canAct: false };
+      }
+      case 'soundbox_switch': {
+        return {
+          label: 'Soundbox',
+          action: this.soundboxEnabled ? 'Switch OFF' : 'Switch ON',
+          detail: this.soundboxEnabled ? 'Outdoor speaker ON' : 'Outdoor speaker OFF',
+          canAct: true,
+        };
       }
     }
   }
@@ -2053,8 +2088,31 @@ export class BakeryEngine {
         dt.status = 'empty';
         this.collectSale('dineIn', pay, dt.pos);
         this.audio.playPlateClear();
+      } else if (dt.status === 'eating') {
+        this.audio.playManagerToCustomer(1.0, true);
+        const seated = this.customers.find(
+          (c) => c.state === 'eating' && !c.isPartner && c.tableIndex === this.dineTables.indexOf(dt),
+        );
+        if (seated) {
+          seated.diningAsked = true;
+          this.showHappyBubble(seated, false);
+        }
       } else {
         this.audio.playClick();
+      }
+    } else if (id === 'soundbox_switch') {
+      this.soundboxEnabled = !this.soundboxEnabled;
+      this.bakeryDetails?.setSoundboxSwitchState(this.soundboxEnabled);
+      this.audio.playClick();
+      if (!this.soundboxEnabled) {
+        this.audio.updateSoundboxLoop(0);
+      }
+      if (this.bakeryDetails) {
+        this.addPopup(
+          this.bakeryDetails.soundboxSwitchPos,
+          this.soundboxEnabled ? 'Switch ON' : 'Switch OFF',
+          this.soundboxEnabled ? 'green' : 'amber',
+        );
       }
     }
   }
@@ -2794,6 +2852,9 @@ export class BakeryEngine {
     this.shell.canopyMat.emissiveIntensity = 0.36 + dusk * 0.55;
     this.shell.entrySignMat.emissiveIntensity = 0.34 + dusk * 0.55;
     this.shell.streetConeMat.opacity = dusk * 0.2;
+    if (this.neighborhood) {
+      this.neighborhood.extraConeMat.opacity = dusk * 0.18;
+    }
     for (const v of this.vehicles) {
       for (const cone of v.rig.headlightCones) {
         (cone.material as THREE.MeshBasicMaterial).opacity = dusk * 0.22;
@@ -3103,22 +3164,14 @@ export class BakeryEngine {
       this.spawnWalkIn();
     }
 
-    // ── EXTERIOR-ONLY SOUNDBOX AUDIO (local MP3, fades to 0 inside bakery, no ad text) ──
-    const soundboxGain = this.getSoundboxProximity();
-    this.audio.updateSoundboxProximity(soundboxGain);
+    // ── EXTERIOR-ONLY SOUNDBOX LOOP (strictly OFF unless physical 3D wall switch is ON, muted/stopped indoors) ──
+    const soundboxGain =
+      this.phase === 'playing' && this.soundboxEnabled ? this.getSoundboxProximity() : 0;
+    const soundboxPlaying = this.audio.updateSoundboxLoop(soundboxGain);
     this.adAnnounceTimer -= dt;
-    if (this.adAnnounceTimer <= 0) {
-      if (soundboxGain > 0.05 && this.voiceAnnouncements && !this.audio.isMuted()) {
-        const playedDur = this.audio.playSoundboxPromo(soundboxGain);
-        if (playedDur > 0) {
-          this.bakeryDetails?.triggerSoundboxPulse(playedDur);
-          this.adAnnounceTimer = playedDur + 16 + Math.random() * 8;
-        } else {
-          this.adAnnounceTimer = 5.0;
-        }
-      } else {
-        this.adAnnounceTimer = 1.5;
-      }
+    if (soundboxPlaying && this.adAnnounceTimer <= 0) {
+      this.bakeryDetails?.triggerSoundboxPulse(3.2);
+      this.adAnnounceTimer = 4.2;
     }
 
     this.updateCustomers(dt);
@@ -3192,19 +3245,30 @@ export class BakeryEngine {
     this.managerVel.x = THREE.MathUtils.damp(this.managerVel.x, _v3.x, velDamp, dt);
     this.managerVel.z = THREE.MathUtils.damp(this.managerVel.z, _v3.z, velDamp, dt);
 
-    // Slide-along-wall collision clamping across core bakery
-    const nextX = THREE.MathUtils.clamp(this.managerPos.x + this.managerVel.x * dt, -18.2, 18.2);
+    // Slide-along-wall collision clamping across bakery, road & Kerala house yard across the road
+    const nextX = THREE.MathUtils.clamp(this.managerPos.x + this.managerVel.x * dt, -25.0, 25.0);
     if (!this.isCollidingXZ(nextX, this.managerPos.z)) {
       this.managerPos.x = nextX;
     } else {
       this.managerVel.x = 0;
     }
-    const nextZ = THREE.MathUtils.clamp(this.managerPos.z + this.managerVel.z * dt, -14.1, 12.1);
+    const nextZ = THREE.MathUtils.clamp(this.managerPos.z + this.managerVel.z * dt, -14.1, 30.5);
     if (!this.isCollidingXZ(this.managerPos.x, nextZ)) {
       this.managerPos.z = nextZ;
     } else {
       this.managerVel.z = 0;
     }
+    // Smooth step-up elevation onto the Kerala house front sit-out veranda across the road (X: -4.1..7.3, Z: 28.2..31.0)
+    let groundY = 0.04;
+    if (this.managerPos.x >= -4.1 && this.managerPos.x <= 7.3) {
+      if (this.managerPos.z >= 29.1 && this.managerPos.z <= 31.1) {
+        groundY = 0.52;
+      } else if (this.managerPos.z > 28.15 && this.managerPos.z < 29.1) {
+        const t = (this.managerPos.z - 28.15) / (29.1 - 28.15);
+        groundY = THREE.MathUtils.lerp(0.04, 0.52, t);
+      }
+    }
+    this.managerPos.y = THREE.MathUtils.damp(this.managerPos.y, groundY, 16, dt);
 
     // Update Manager character transform, smooth shortest-arc turning & velocity-synced gait
     const speed = Math.hypot(this.managerVel.x, this.managerVel.z);
@@ -3260,7 +3324,7 @@ export class BakeryEngine {
 
     // ── SOFT THIRD-PERSON OVER-THE-SHOULDER FOLLOW CAMERA WITH WALL CLAMPING ──
     const anchorX = this.managerPos.x + _camRight.x * CAM_SHOULDER;
-    const anchorY = 1.54;
+    const anchorY = 1.5 + this.managerPos.y;
     const anchorZ = this.managerPos.z + _camRight.z * CAM_SHOULDER;
     const horizDist = Math.cos(this.camPitch) * CAM_IDEAL_DIST;
     const idealX = anchorX - _camForward.x * horizDist;
@@ -3359,7 +3423,12 @@ export class BakeryEngine {
       const dx = _boxCenter.x - this.managerPos.x;
       const dz = _boxCenter.z - this.managerPos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 3.9) continue;
+      // Only show the physical Soundbox switch prompt when standing right up next to it indoors
+      if (c.id === 'soundbox_switch') {
+        if (this.managerPos.z >= 8.95 || dist > 2.25) continue;
+      } else if (dist > 3.9) {
+        continue;
+      }
       if (dist < bestScore) {
         bestScore = dist;
         bestId = c.id;
@@ -3383,8 +3452,9 @@ export class BakeryEngine {
     // Optional Auto-Interact toggle when manager stands close to an actionable station
     if (this.autoInteractCooldown > 0) this.autoInteractCooldown = Math.max(0, this.autoInteractCooldown - dt);
     if (this.autoInteract && this.targetStationId && this.autoInteractCooldown <= 0 && speed < 1.2) {
+      const isEatingTable = this.dineTables.some((t) => t.id === this.targetStationId && t.status === 'eating');
       const hint = this.getStationHint(this.targetStationId);
-      if (hint.canAct) {
+      if (hint.canAct && !isEatingTable && this.targetStationId !== 'soundbox_switch') {
         this.interactStation(this.targetStationId);
         this.autoInteractCooldown = 0.9;
         this.pushHud(true);
@@ -3509,6 +3579,20 @@ export class BakeryEngine {
       if (c.state === 'eating') {
         c.eatTimer -= dt;
         c.group.position.y = -0.16 + Math.abs(Math.sin(this.elapsedClock * 3.5 + c.id)) * 0.035;
+        if (
+          this.phase === 'playing' &&
+          !c.isPartner &&
+          !c.diningAsked &&
+          this.isSameAcousticZone(this.managerPos.z, c.pos.z)
+        ) {
+          const dMeal = Math.hypot(this.managerPos.x - c.pos.x, this.managerPos.z - c.pos.z);
+          if (dMeal <= CUSTOMER_VOICE_RADIUS) {
+            const distFactor = Math.max(0.25, 1 - dMeal / CUSTOMER_VOICE_RADIUS);
+            if (this.audio.playManagerToCustomer(distFactor, false)) {
+              c.diningAsked = true;
+            }
+          }
+        }
         if (c.eatTimer <= 0 && c.tableIndex >= 0) {
           const dtObj = this.dineTables[c.tableIndex];
           if (!c.isPartner) {
@@ -3812,10 +3896,20 @@ export class BakeryEngine {
   }
 
   public interactNow(): void {
-    if (!this.targetStationId) return;
     this.audio.unlock();
-    this.interactStation(this.targetStationId);
-    this.pushHud(true);
+    if (this.targetStationId) {
+      const info = this.getStationHint(this.targetStationId);
+      if (info.canAct || !this.nearBaker) {
+        this.interactStation(this.targetStationId);
+        this.pushHud(true);
+        return;
+      }
+    }
+    if (this.nearBaker) {
+      this.audio.playManagerToStaff(1.0, true);
+      this.nearBaker.lastVoiceAt = this.elapsedClock;
+      this.pushHud(true);
+    }
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
@@ -3960,12 +4054,23 @@ export class BakeryEngine {
     if (this.phase === 'playing') {
       if (this.targetStationId) {
         const info = this.getStationHint(this.targetStationId);
-        interactPrompt = {
-          stationId: this.targetStationId,
-          ...info,
-        };
+        if (info.canAct || !this.nearBaker) {
+          interactPrompt = {
+            stationId: this.targetStationId,
+            ...info,
+          };
+        }
       }
       if (this.nearBaker) {
+        if (!interactPrompt) {
+          interactPrompt = {
+            stationId: 'oven_bread',
+            label: this.nearBaker.name,
+            action: 'Check In',
+            detail: this.nearBaker.role,
+            canAct: true,
+          };
+        }
         _v3b.copy(this.nearBaker.rig.group.position);
         _v3b.y += 2.25;
         _v3b.project(this.camera);
